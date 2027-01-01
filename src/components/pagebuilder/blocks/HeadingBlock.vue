@@ -2,7 +2,7 @@
   <div class="block-heading" :class="alignmentClass">
     <template v-if="editMode">
       <component :is="headingTag" class="heading-preview" :style="headingStyle">
-        {{ block.settings.text || t('Heading') }}
+        {{ block.settings.text || t('formvox', 'Heading') }}
       </component>
     </template>
     <template v-else>
@@ -16,6 +16,7 @@
 <script>
 import { computed } from 'vue';
 import { t } from '@/utils/l10n';
+import { ownTextOn } from '@/utils/contrast';
 
 export default {
   name: 'HeadingBlock',
@@ -26,14 +27,13 @@ export default {
   },
   setup(props) {
     const alignmentClass = computed(() => `align-${props.block.alignment || 'center'}`);
-    const headingTag = computed(() => props.block.settings.level || 'h1');
+    // Only a heading: the level used to become any tag the branding named (secu#8).
+    const headingTag = computed(() => (['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(props.block.settings.level) ? props.block.settings.level : 'h1'));
 
+    // The owner's colour where it reads on the page, else a shade of it that does; none under high contrast.
     const headingStyle = computed(() => {
-      const color = props.block.settings.color;
-      if (color) {
-        return { color };
-      }
-      return {};
+      const color = props.globalStyles.plain ? null : ownTextOn(props.block.settings.color, props.globalStyles.page);
+      return color ? { color } : {};
     });
 
     return { alignmentClass, headingTag, headingStyle, t };

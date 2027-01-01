@@ -1,14 +1,12 @@
 <template>
-	<div
-		class="form-card"
-		:style="{ '--card-color': cardColor }"
-		@click="$emit('click')"
-	>
+	<div class="form-card" :style="{ '--card-color': cardColor }">
 		<div class="form-card__header">
 			<span v-if="formType" class="form-card__badge">{{ formType }}</span>
 		</div>
 		<div class="form-card__body">
-			<h3 class="form-card__title">{{ form.title }}</h3>
+			<h3 class="form-card__title">
+				<a class="form-card__link" :href="href">{{ form.title || t('formvox', 'Untitled form') }}</a>
+			</h3>
 			<p v-if="form.description" class="form-card__description">
 				{{ truncate(form.description, 60) }}
 			</p>
@@ -22,13 +20,14 @@
 				</span>
 			</div>
 		</div>
-		<div class="form-card__actions">
+		<div v-if="form.canDelete !== false" class="form-card__actions">
 			<NcActions>
-				<NcActionButton @click.stop="$emit('delete')">
+				<NcActionButton @click="$emit('delete')">
 					<template #icon>
 						<DeleteIcon :size="20" />
 					</template>
-					{{ t('Delete') }}
+					<!-- TRANSLATORS: Verb: button, and the name of an API key permission -->
+					{{ t('formvox', 'Delete') }}
 				</NcActionButton>
 			</NcActions>
 		</div>
@@ -52,12 +51,17 @@ const TEMPLATE_COLORS = {
 	default: '#0082c9',
 }
 
-const TEMPLATE_LABELS = {
-	survey: 'Survey',
-	poll: 'Poll',
-	registration: 'Registration',
-	demo: 'Demo',
-}
+// One literal t() per label, so the Transifex extractor sees every string.
+const templateLabel = (key) => ({
+	// TRANSLATORS: Noun: a type of form
+	survey: t('formvox', 'Survey'),
+	// TRANSLATORS: Noun: a type of form
+	poll: t('formvox', 'Poll'),
+	// TRANSLATORS: Noun: a type of form, for signing up
+	registration: t('formvox', 'Registration'),
+	// TRANSLATORS: Noun: label of a form created from the demo template; keep it short, it is a badge
+	demo: t('formvox', 'Demo'),
+})[key] || null
 
 export default {
 	name: 'FormCard',
@@ -72,8 +76,12 @@ export default {
 			type: Object,
 			required: true,
 		},
+		href: {
+			type: String,
+			required: true,
+		},
 	},
-	emits: ['click', 'delete'],
+	emits: ['delete'],
 	setup(props) {
 		const cardColor = computed(() => {
 			const template = props.form.template || 'default'
@@ -81,11 +89,7 @@ export default {
 		})
 
 		const formType = computed(() => {
-			const template = props.form.template
-			if (template && TEMPLATE_LABELS[template]) {
-				return t(TEMPLATE_LABELS[template])
-			}
-			return null
+			return templateLabel(props.form.template)
 		})
 
 		const truncate = (text, length) => {
@@ -128,6 +132,12 @@ export default {
 		transform: translateY(-2px);
 	}
 
+	// The ring goes round the card, because the link it marks covers the whole card.
+	&:has(.form-card__link:focus-visible) {
+		outline: 2px solid var(--color-main-text);
+		outline-offset: 2px;
+	}
+
 	&__header {
 		height: 60px;
 		background: var(--card-color);
@@ -145,7 +155,6 @@ export default {
 		color: var(--card-color);
 		font-size: 11px;
 		font-weight: 600;
-		text-transform: uppercase;
 		letter-spacing: 0.5px;
 	}
 
@@ -164,6 +173,27 @@ export default {
 		display: -webkit-box;
 		-webkit-line-clamp: 2;
 		-webkit-box-orient: vertical;
+	}
+
+	// Clear of Delete, which shows over the top right of the body.
+	&:has(&__actions) &__title {
+		margin-right: calc(var(--default-clickable-area, 34px) - 4px);
+	}
+
+	&__link {
+		color: inherit;
+		text-decoration: none;
+
+		// Stretched over the card, so a click anywhere on it opens the form.
+		&::after {
+			content: '';
+			position: absolute;
+			inset: 0;
+		}
+
+		&:focus-visible {
+			outline: none;
+		}
 	}
 
 	&__description {
@@ -199,13 +229,17 @@ export default {
 
 	&__actions {
 		position: absolute;
+		// Above the link that covers the card.
+		z-index: 1;
 		top: 68px;
 		right: 8px;
 		opacity: 0;
 		transition: opacity 0.2s ease-in-out;
 	}
 
-	&:hover &__actions {
+	// Shown to the keyboard too, else Delete takes the focus unseen.
+	&:hover &__actions,
+	&:has(:focus-visible) &__actions {
 		opacity: 1;
 	}
 

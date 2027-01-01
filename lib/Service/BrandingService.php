@@ -5,53 +5,58 @@ declare(strict_types=1);
 namespace OCA\FormVox\Service;
 
 use OCA\FormVox\AppInfo\Application;
+use OCP\Files\File;
 use OCP\Files\IAppData;
 use OCP\Files\NotFoundException;
 use OCP\Files\SimpleFS\ISimpleFolder;
 use OCP\IConfig;
+use OCP\IL10N;
 use OCP\IURLGenerator;
 
 class BrandingService {
-	private IConfig $config;
-	private IAppData $appData;
-	private UploadService $uploadService;
-	private IURLGenerator $urlGenerator;
-
-	private const DEFAULT_LAYOUT = [
-		'header' => [],
-		'footer' => [],
-		'thankYou' => [
-			[
-				'id' => 'default-thankyou-heading',
-				'type' => 'heading',
-				'alignment' => 'center',
-				'settings' => [
-					'level' => 'h1',
-					'text' => 'Thank you!',
-				],
-			],
-			[
-				'id' => 'default-thankyou-text',
-				'type' => 'text',
-				'alignment' => 'center',
-				'settings' => [
-					'content' => 'Your response has been submitted successfully.',
-				],
-			],
-		],
-	];
-
+	// No colours, so an instance that never configured branding follows its Nextcloud theme.
 	private const DEFAULT_GLOBAL_STYLES = [
-		'primaryColor' => '#0082c9',
-		'backgroundColor' => '#ffffff',
 		'fontFamily' => 'default',
 	];
 
-	public function __construct(IConfig $config, IAppData $appData, UploadService $uploadService, IURLGenerator $urlGenerator) {
-		$this->config = $config;
-		$this->appData = $appData;
-		$this->uploadService = $uploadService;
-		$this->urlGenerator = $urlGenerator;
+	public function __construct(
+		private IConfig $config,
+		private IAppData $appData,
+		private UploadService $uploadService,
+		private IURLGenerator $urlGenerator,
+		private IL10N $l,
+	) {
+	}
+
+	/**
+	 * The thank-you page a form shows until an administrator designs one,
+	 * in the language of whoever is looking at it.
+	 */
+	private function defaultLayout(): array {
+		return [
+			'header' => [],
+			'footer' => [],
+			'thankYou' => [
+				[
+					'id' => 'default-thankyou-heading',
+					'type' => 'heading',
+					'alignment' => 'center',
+					'settings' => [
+						'level' => 'h1',
+						// TRANSLATORS: Heading of the page a respondent sees after submitting a form
+						'text' => $this->l->t('Thank you!'),
+					],
+				],
+				[
+					'id' => 'default-thankyou-text',
+					'type' => 'text',
+					'alignment' => 'center',
+					'settings' => [
+						'content' => $this->l->t('Your response has been submitted successfully.'),
+					],
+				],
+			],
+		];
 	}
 
 	/**
@@ -60,7 +65,7 @@ class BrandingService {
 	public function getBranding(): array {
 		// Get layout
 		$layoutJson = $this->config->getAppValue(Application::APP_ID, 'branding_layout', '');
-		$layout = $layoutJson ? json_decode($layoutJson, true) : self::DEFAULT_LAYOUT;
+		$layout = $layoutJson ? json_decode($layoutJson, true) : $this->defaultLayout();
 
 		// Get global styles
 		$stylesJson = $this->config->getAppValue(Application::APP_ID, 'branding_globalStyles', '');
@@ -191,11 +196,11 @@ class BrandingService {
 
 	/**
 	 * Form-scoped variants — store branding images in a hidden folder next to
-	 * the .fvform file (mirrors the .formvox-uploads-{fileId} pattern). This
-	 * way they travel with the form on move and are cleaned up on delete.
+	 * the .fvform file (mirrors the .formvox-uploads-{fileId} pattern), or in app
+	 * data for a form in the database (UploadService::getBrandingFolder).
 	 */
-	public function saveFormBlockImage(int $fileId, string $blockId, string $tmpPath, string $mimeType): string {
-		$folder = $this->uploadService->getBrandingFolder($fileId, true);
+	public function saveFormBlockImage(File $formFile, string $blockId, string $tmpPath, string $mimeType): string {
+		$folder = $this->uploadService->getBrandingFolder($formFile, true);
 		$extension = $this->getExtensionFromMimeType($mimeType);
 		$filename = 'block_' . $blockId . '.' . $extension;
 
@@ -216,9 +221,12 @@ class BrandingService {
 		return $blockId;
 	}
 
+	/**
+	 * For public rendering: resolves the form through any account that can read it.
+	 */
 	public function getFormBlockImage(int $fileId, string $blockId): ?array {
 		try {
-			$folder = $this->uploadService->getBrandingFolder($fileId);
+			$folder = $this->uploadService->getBrandingFolderPublic($fileId);
 			foreach ($folder->getDirectoryListing() as $file) {
 				if (strpos($file->getName(), 'block_' . $blockId . '.') === 0) {
 					return [
@@ -233,9 +241,9 @@ class BrandingService {
 		return null;
 	}
 
-	public function deleteFormBlockImage(int $fileId, string $blockId): void {
+	public function deleteFormBlockImage(File $formFile, string $blockId): void {
 		try {
-			$folder = $this->uploadService->getBrandingFolder($fileId, true);
+			$folder = $this->uploadService->getBrandingFolder($formFile);
 			foreach ($folder->getDirectoryListing() as $node) {
 				if (strpos($node->getName(), 'block_' . $blockId . '.') === 0) {
 					$node->delete();
@@ -252,7 +260,6 @@ class BrandingService {
 	private function getExtensionFromMimeType(string $mimeType): string {
 		return match ($mimeType) {
 			'image/jpeg' => 'jpg',
-			'image/svg+xml' => 'svg',
 			'image/gif' => 'gif',
 			'image/webp' => 'webp',
 			default => 'png',

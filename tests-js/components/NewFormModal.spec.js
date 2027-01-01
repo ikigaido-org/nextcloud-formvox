@@ -1,6 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import axios from '@nextcloud/axios'
+import * as dialogs from '@nextcloud/dialogs'
 import NewFormModal from '@/components/NewFormModal.vue'
 
 /**
@@ -16,16 +17,16 @@ describe('NewFormModal', () => {
 		vi.spyOn(axios, 'get').mockResolvedValue({ data: {} })
 	})
 
-	it('defaults the title from the built-in template (blank → Untitled Form)', async () => {
+	it('defaults the title from the built-in template (blank → Untitled form)', async () => {
 		const wrapper = mountModal({ initialTemplate: 'blank' })
 		await flushPromises()
-		expect(wrapper.get('[data-stub="NcTextField"]').attributes('value')).toBe('Untitled Form')
+		expect(wrapper.get('[data-stub="NcTextField"]').attributes('value')).toBe('Untitled form')
 	})
 
-	it('uses the template-specific default title (survey → New Survey)', async () => {
+	it('uses the template-specific default title (survey → New survey)', async () => {
 		const wrapper = mountModal({ initialTemplate: 'survey' })
 		await flushPromises()
-		expect(wrapper.get('[data-stub="NcTextField"]').attributes('value')).toBe('New Survey')
+		expect(wrapper.get('[data-stub="NcTextField"]').attributes('value')).toBe('New survey')
 	})
 
 	it('shows the template label for the chosen template', async () => {
@@ -89,7 +90,7 @@ describe('NewFormModal', () => {
 	})
 
 	it('posts the title/path and emits created with the server payload (blank template)', async () => {
-		const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: { fileId: 42, title: 'Untitled Form' } })
+		const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: { fileId: 42, title: 'Untitled form' } })
 		const wrapper = mountModal({ initialTemplate: 'blank' })
 		await flushPromises()
 
@@ -97,12 +98,12 @@ describe('NewFormModal', () => {
 		await flushPromises()
 
 		expect(post).toHaveBeenCalledWith('/apps/formvox/api/forms', {
-			title: 'Untitled Form',
+			title: 'Untitled form',
 			path: '',
 			template: null,
 			adminTemplateId: null,
 		})
-		expect(wrapper.emitted('created')).toEqual([[{ fileId: 42, title: 'Untitled Form' }]])
+		expect(wrapper.emitted('created')).toEqual([[{ fileId: 42, title: 'Untitled form' }]])
 	})
 
 	it('passes the built-in template id in the create payload (survey)', async () => {
@@ -135,6 +136,104 @@ describe('NewFormModal', () => {
 			template: null,
 			adminTemplateId: 'abc',
 		}))
+	})
+
+	it('cannot be closed while it creates, so Esc does not hide it from the app', async () => {
+		const wrapper = mountModal({ initialTemplate: 'blank' })
+		await flushPromises()
+		const modal = () => wrapper.findComponent({ name: 'NcModal' })
+		expect(modal().vm.$attrs['no-close']).toBe(false)
+		wrapper.vm.creating = true
+		await flushPromises()
+		expect(modal().vm.$attrs['no-close']).toBe(true)
+	})
+
+	describe('while the AI writes the form', () => {
+		afterEach(() => vi.useRealTimers())
+
+		const startAi = async () => {
+			vi.useFakeTimers()
+			vi.spyOn(axios, 'post').mockResolvedValue({ data: { taskId: 7 } })
+			const poll = vi.spyOn(axios, 'get').mockResolvedValue({ data: { status: 2 } })
+			const wrapper = mountModal({ initialTemplate: 'ai' })
+			await flushPromises()
+			wrapper.vm.title = 'Coffee'
+			wrapper.vm.aiDescription = 'A survey about coffee'
+			wrapper.vm.create()
+			await flushPromises()
+			return { wrapper, poll }
+		}
+
+		it('can be closed, and leaves the form to the notification', async () => {
+			const showSuccess = vi.spyOn(dialogs, 'showSuccess')
+			const { wrapper, poll } = await startAi()
+			const modal = wrapper.findComponent({ name: 'NcModal' })
+			expect(wrapper.vm.creating).toBe(true)
+			expect(modal.vm.$attrs['no-close']).toBe(false)
+			await vi.advanceTimersByTimeAsync(4000)
+			const pollsBefore = poll.mock.calls.length
+			expect(pollsBefore).toBeGreaterThan(0)
+
+			wrapper.vm.onCloseAttempt()
+			expect(wrapper.emitted('close')).toHaveLength(1)
+			expect(showSuccess).toHaveBeenCalledWith('AI is still generating. You will be notified when ready.')
+			// The dialog stops asking; the server finishes the form on its own.
+			await vi.advanceTimersByTimeAsync(20000)
+			expect(poll.mock.calls.length).toBe(pollsBefore)
+		})
+
+		it('starts no polling when the start answers after the dialog closed', async () => {
+			vi.useFakeTimers()
+			let answer
+			vi.spyOn(axios, 'post').mockReturnValue(new Promise((resolve) => { answer = resolve }))
+			const poll = vi.spyOn(axios, 'get').mockResolvedValue({ data: { status: 2 } })
+			const wrapper = mountModal({ initialTemplate: 'ai' })
+			await flushPromises()
+			const pollsBefore = poll.mock.calls.length
+			wrapper.vm.title = 'Coffee'
+			wrapper.vm.aiDescription = 'A survey about coffee'
+			wrapper.vm.create()
+			wrapper.vm.onCloseAttempt()
+			answer({ data: { taskId: 7 } })
+			await flushPromises()
+			await vi.advanceTimersByTimeAsync(20000)
+			expect(poll.mock.calls.length).toBe(pollsBefore)
+		})
+
+		it('has a Cancel that works while the AI writes, closing as Esc does', async () => {
+			const { wrapper } = await startAi()
+			const cancel = wrapper.findAll('[data-stub="NcButton"]').find(button => button.text() === 'Cancel')
+			// The stub renders the prop as text.
+			expect(cancel.attributes('disabled')).toBe('false')
+			await cancel.trigger('click')
+			expect(wrapper.emitted('close')).toHaveLength(1)
+			expect(wrapper.vm.creating).toBe(false)
+		})
+
+		it('shows a failed start as an error once it is closed', async () => {
+			vi.useFakeTimers()
+			let fail
+			vi.spyOn(axios, 'post').mockReturnValue(new Promise((_resolve, reject) => { fail = reject }))
+			const showError = vi.spyOn(dialogs, 'showError')
+			const wrapper = mountModal({ initialTemplate: 'ai' })
+			await flushPromises()
+			wrapper.vm.title = 'Coffee'
+			wrapper.vm.aiDescription = 'A survey about coffee'
+			wrapper.vm.create()
+			wrapper.vm.onCloseAttempt()
+			fail({ response: { data: { error: 'No AI provider' } } })
+			await flushPromises()
+			expect(showError).toHaveBeenCalledWith('No AI provider')
+		})
+	})
+
+	it('keeps Cancel disabled while a plain form is created', async () => {
+		const wrapper = mountModal({ initialTemplate: 'blank' })
+		await flushPromises()
+		wrapper.vm.creating = true
+		await flushPromises()
+		const cancel = wrapper.findAll('[data-stub="NcButton"]').find(button => button.text() === 'Cancel')
+		expect(cancel.attributes('disabled')).toBe('true')
 	})
 
 	it('onCloseAttempt emits close only when not creating', async () => {

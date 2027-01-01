@@ -1,19 +1,20 @@
 <template>
   <NcModal @close="$emit('close')">
     <div class="condition-editor">
-      <h2>{{ t('Show this question when …') }}</h2>
+      <h2>{{ t('formvox', 'Show this question when …') }}</h2>
 
       <div v-if="!localCondition" class="no-condition">
-        <p>{{ t('This question will always be shown.') }}</p>
+        <p>{{ t('formvox', 'This question will always be shown.') }}</p>
         <NcButton
-          type="primary"
+          variant="primary"
           :disabled="availableQuestions.length === 0"
           @click="addSimpleCondition"
         >
-          {{ t('Add condition') }}
+          <!-- TRANSLATORS: Verb: button that adds a condition for showing a question -->
+          {{ t('formvox', 'Add condition') }}
         </NcButton>
         <p v-if="availableQuestions.length === 0" class="no-questions-hint">
-          {{ t('No previous questions available. Conditions can only reference questions that appear before this one.') }}
+          {{ t('formvox', 'No previous questions available. Conditions can only reference questions that appear before this one.') }}
         </p>
       </div>
 
@@ -27,12 +28,14 @@
         />
       </div>
 
-      <div class="actions">
+      <div class="condition-editor__actions">
         <NcButton @click="$emit('close')">
-          {{ t('Cancel') }}
+          <!-- TRANSLATORS: Verb: button that closes a dialog without saving -->
+          {{ t('formvox', 'Cancel') }}
         </NcButton>
-        <NcButton type="primary" @click="save">
-          {{ t('Save') }}
+        <NcButton variant="primary" @click="save">
+          <!-- TRANSLATORS: Verb: button -->
+          {{ t('formvox', 'Save') }}
         </NcButton>
       </div>
     </div>
@@ -71,9 +74,11 @@ export default {
     const localCondition = ref(props.condition ? JSON.parse(JSON.stringify(props.condition)) : null);
 
     const availableQuestions = computed(() => {
-      // Only show questions that come before the current question
+      // Only questions before this one that can be answered; unknown position offers none rather than later ones.
       const currentIndex = props.questions.findIndex(q => q.id === props.currentQuestionId);
-      return props.questions.slice(0, currentIndex);
+      return props.questions
+        .slice(0, Math.max(currentIndex, 0))
+        .filter(q => q.type !== 'section' && q.type !== 'descriptor');
     });
 
     const addSimpleCondition = () => {
@@ -148,7 +153,7 @@ export default {
   margin-bottom: 20px;
 }
 
-.actions {
+.condition-editor__actions {
   display: flex;
   justify-content: flex-end;
   gap: 10px;

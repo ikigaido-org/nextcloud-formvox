@@ -44,6 +44,18 @@ Create a link that anyone can access:
 4. Configure options under **Link settings** (see below)
 5. Copy the link, or download the QR code
 
+#### When FormVox says "Public links are not allowed"
+
+Since version 1.6.0, FormVox follows your Nextcloud's settings for public links, just
+like a public share in Files. If your administrator does not allow you to create link
+shares, **Create response link** answers *Public links are not allowed*, and **Replace
+with a new link** fails. This can happen for the first time after the update to 1.6.0,
+because earlier versions did not check these settings.
+
+Only your administrator can change this. They can allow link shares for you, or for a
+group you are in; see
+[Who may create a public link](../admin/security.md#who-may-create-a-public-link).
+
 ## Public Link Options
 
 ### Password Protection
@@ -53,6 +65,31 @@ Require a password to access the form:
 1. Open **Link settings** and enable **Password protect**
 2. Enter a password and click **Save**
 3. Share the password separately with intended respondents
+
+The password must meet your Nextcloud's password rules for shares; if it does not,
+saving tells you why. FormVox keeps only a hash of the password, so it cannot show it
+to you again. To change it, enter a new one and click **Save**: everyone who already
+opened the form has to enter the new password.
+
+#### When the password cannot be switched off
+
+Your administrator can require a password on every public link in Nextcloud
+(**Enforce password protection** under **Administration settings → Sharing**). Since
+version 1.6.0, FormVox follows that setting, just like a public share in Files:
+
+- A new response link gets a password straight away. FormVox shows it once, with
+  *Copy this generated password now; it will not be shown again.* Copy it, or set
+  your own password and click **Save**.
+- **Password protect** stays on and cannot be switched off. The dialog says
+  *A password is required for public links.*
+- A link created before your administrator switched the setting on keeps working
+  without a password. Once you switch its password on, it stays on.
+- This also applies when **Require login to respond** is on, or when the link is
+  restricted to users or groups: respondents then log in and enter the password too.
+
+Only your administrator can change this. They can switch the setting off, or exclude
+your group from it; see
+[Link passwords required by Nextcloud](../admin/security.md#link-passwords-required-by-nextcloud).
 
 ### Expiration Date
 
@@ -76,6 +113,43 @@ form in their own FormVox — for that, share the file (see above).
 This is useful for:
 - Internal surveys that need a public-style interface
 - Collecting responses from specific departments
+
+### Notifications on New Responses
+
+FormVox sends a **Nextcloud notification** (the bell in the top bar) when someone
+submits a response. This is on by default for the person who created the form —
+you do not have to switch it on.
+
+To see or change who gets notified:
+
+1. Open your form and click **Share**
+2. Under **Response settings**, find **Notify on new responses**
+3. Your own name is listed there as a chip when you are the form owner
+4. Use the search field to add other users or groups
+5. To stop receiving them yourself, remove your own chip
+
+Notifications are sent per submission — there is no daily or weekly summary.
+
+> **Note:** these are in-app Nextcloud notifications, not emails. Whether they also
+> reach you by mail depends on your personal Nextcloud notification settings
+> (**Settings → Personal → Notifications**), not on FormVox. The separate
+> **Email confirmation to respondent** setting in the same dialog sends mail to the
+> person filling in the form, not to you.
+
+The **Response settings** section only appears once a response link exists. If you
+do not see it, create the link first under **Response link**.
+
+#### Not receiving notifications for a form in a Team Folder?
+
+If your form lives in a Team Folder (Groupfolder) and notifications do not reach
+you, add yourself explicitly as a recipient under **Notify on new responses**
+instead of relying on being the owner. An explicitly named user or group is always
+notified.
+
+This works around a defect in versions up to and including 1.5.1: for a form in a
+Team Folder, the owner notification could go to another member of the group rather
+than to the form's creator. Adding yourself explicitly is safe to keep in place
+afterwards.
 
 ## Embedding Forms
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\FormVox\Controller;
 
 use OCA\FormVox\AppInfo\Application;
+use OCA\FormVox\AuditLog\AuditLogger;
 use OCA\FormVox\Service\StatisticsService;
 use OCA\FormVox\Service\TelemetryService;
 use OCP\AppFramework\Controller;
@@ -12,17 +13,13 @@ use OCP\AppFramework\Http\DataResponse;
 use OCP\IRequest;
 
 class StatisticsController extends Controller {
-	private StatisticsService $statisticsService;
-	private TelemetryService $telemetryService;
-
 	public function __construct(
 		IRequest $request,
-		StatisticsService $statisticsService,
-		TelemetryService $telemetryService,
+		private StatisticsService $statisticsService,
+		private TelemetryService $telemetryService,
+		private AuditLogger $auditLogger,
 	) {
 		parent::__construct(Application::APP_ID, $request);
-		$this->statisticsService = $statisticsService;
-		$this->telemetryService = $telemetryService;
 	}
 
 	/**
@@ -47,6 +44,9 @@ class StatisticsController extends Controller {
 	 */
 	public function setTelemetry(bool $enabled): DataResponse {
 		$this->telemetryService->setEnabled($enabled);
+		$this->auditLogger->log('formvox.telemetry.updated', $enabled ? 'Telemetry was turned on' : 'Telemetry was turned off', [
+			'enabled' => $enabled,
+		]);
 		return new DataResponse([
 			'enabled' => $this->telemetryService->isEnabled(),
 		]);

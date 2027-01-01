@@ -5,8 +5,8 @@ import ImportModal from '@/components/ImportModal.vue'
 
 /**
  * Characterization tests for the multi-step ImportModal (Microsoft Forms wizard).
- * Its local t() reads window.t and otherwise returns the raw English string, so
- * assertions match the untranslated text.
+ * Translation goes through the identity @nextcloud/l10n stub, so assertions
+ * match the untranslated text.
  */
 describe('ImportModal', () => {
 	const mountModal = (props = {}) =>
@@ -23,6 +23,29 @@ describe('ImportModal', () => {
 		await flushPromises()
 		expect(wrapper.vm.currentStep).toBe(0)
 		expect(wrapper.text()).toContain('Choose import source')
+	})
+
+	it('is named after the heading of the step it shows, with no title of its own', async () => {
+		const wrapper = mountModal()
+		await flushPromises()
+		const modal = wrapper.findComponent({ name: 'NcModal' })
+		expect(modal.vm.$attrs['label-id']).toBe('formvox-import-heading')
+		expect(modal.vm.$attrs.name ?? modal.vm.$attrs.title).toBeUndefined()
+		expect(wrapper.findAll('#formvox-import-heading').map(heading => heading.text())).toEqual(['Choose import source'])
+	})
+
+	it('has exactly one heading to be named after on every step', async () => {
+		const wrapper = mountModal()
+		await flushPromises()
+		const seen = []
+		for (const step of [0, 1, 2, 3, 4]) {
+			wrapper.vm.currentStep = step
+			await flushPromises()
+			const headings = wrapper.findAll('#formvox-import-heading')
+			expect(headings, `step ${step}`).toHaveLength(1)
+			seen.push(headings[0].text())
+		}
+		expect(new Set(seen).size).toBe(5)
 	})
 
 	it('shows the 5-step MS Forms indicator labels', async () => {
@@ -120,6 +143,29 @@ describe('ImportModal', () => {
 		expect(wrapper.vm.importResult).toMatchObject({ fileId: 99, questionsImported: 4 })
 		expect(wrapper.emitted('imported')).toEqual([[{ fileId: 99, title: 'Feedback', questionsImported: 4, responsesImported: 3 }]])
 		expect(wrapper.text()).toContain('Form imported successfully!')
+	})
+
+	it('says how many responses did not fit the form, with the reasons', async () => {
+		vi.spyOn(axios, 'post').mockResolvedValue({
+			data: {
+				fileId: 99,
+				title: 'Feedback',
+				questionsImported: 4,
+				responsesImported: 3,
+				responsesSkipped: 2,
+				warnings: ["A response from 2024-01-03 was not imported: 'Purple' is not an option of question 'Colour'"],
+			},
+		})
+		const wrapper = mountModal()
+		await flushPromises()
+		wrapper.vm.selectMsForm({ id: 'f1', title: 'Feedback' })
+		await wrapper.vm.$nextTick()
+
+		await wrapper.vm.startImport()
+		await flushPromises()
+
+		expect(wrapper.find('.import-skipped').text()).toContain('2 responses did not fit the form')
+		expect(wrapper.text()).toContain("'Purple' is not an option of question 'Colour'")
 	})
 
 	it('surfaces the server error message on import failure', async () => {

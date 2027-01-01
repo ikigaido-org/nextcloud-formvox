@@ -1,6 +1,7 @@
 <template>
   <div ref="wrapperEl" class="md-editor">
-    <div class="md-editor__toolbar" role="toolbar" :aria-label="t('Formatting')">
+    <!-- TRANSLATORS: Invisible label of the text editor's toolbar, read by screen readers -->
+    <div class="md-editor__toolbar" role="toolbar" :aria-label="t('formvox', 'Formatting')">
       <button v-for="a in actions" :key="a.id" type="button" class="md-editor__btn"
               :class="{ active: a.align ? align === a.align : activeStates[a.id] }"
               :title="a.title" :aria-label="a.title" @click="run(a)">
@@ -8,14 +9,17 @@
       </button>
     </div>
     <textarea ref="textareaEl" />
-    <div class="md-editor__resize" :title="t('Drag to resize')" @mousedown="startResize" />
+    <!-- TRANSLATORS: Tooltip of the handle that changes the editor's height -->
+    <div class="md-editor__resize" :title="t('formvox', 'Drag to resize')" @mousedown="startResize" />
   </div>
 </template>
 
 <script>
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue';
 import EasyMDE from 'easymde';
+import { loadState } from '@nextcloud/initial-state';
 import 'easymde/dist/easymde.min.css';
+import '@/styles/markdown.scss';
 import BoldIcon from 'vue-material-design-icons/FormatBold.vue';
 import ItalicIcon from 'vue-material-design-icons/FormatItalic.vue';
 import HeadingIcon from 'vue-material-design-icons/FormatHeader1.vue';
@@ -37,6 +41,11 @@ export default {
       default: '',
     },
     placeholder: {
+      type: String,
+      default: '',
+    },
+    // The name a screen reader gives the text; without one, the placeholder.
+    label: {
       type: String,
       default: '',
     },
@@ -101,6 +110,9 @@ export default {
       activeStates.value = next;
     };
 
+    // Without the admin's switch the form's pages block outside images, so the editor offers none.
+    const externalImages = loadState('formvox', 'externalImages', false) === true;
+
     onMounted(() => {
       mde = new EasyMDE({
         element: textareaEl.value,
@@ -113,7 +125,12 @@ export default {
         minHeight: props.minHeight,
         maxHeight: props.maxHeight,
         toolbar: false, // we render our own toolbar with NC-style icons above
+        previewClass: ['editor-preview', 'fv-markdown'],
+        ...(externalImages ? {} : { shortcuts: { drawImage: null } }),
       });
+      // Tab moves on, as in any field, instead of typing a tab; lists indent with Ctrl+] and Ctrl+[ (Cmd on a Mac).
+      mde.codemirror.setOption('extraKeys', { ...mde.codemirror.getOption('extraKeys'), Tab: false, 'Shift-Tab': false });
+      mde.codemirror.setOption('screenReaderLabel', props.label || props.placeholder);
 
       mde.codemirror.on('change', () => {
         if (suppressNext) {
@@ -157,18 +174,29 @@ export default {
     });
 
     const actions = [
-      { id: 'bold', title: t('Bold'), icon: BoldIcon, fn: 'toggleBold' },
-      { id: 'italic', title: t('Italic'), icon: ItalicIcon, fn: 'toggleItalic' },
-      { id: 'heading', title: t('Heading'), icon: HeadingIcon, fn: 'toggleHeadingSmaller' },
-      { id: 'ul', title: t('Bulleted list'), icon: ListIcon, fn: 'toggleUnorderedList' },
-      { id: 'ol', title: t('Numbered list'), icon: OrderedIcon, fn: 'toggleOrderedList' },
-      { id: 'link', title: t('Link'), icon: LinkIcon, fn: 'drawLink' },
-      { id: 'image', title: t('Image'), icon: ImageIcon, fn: 'drawImage' },
-      { id: 'align-left', title: t('Align left'), icon: AlignLeftIcon, align: 'left' },
-      { id: 'align-center', title: t('Align center'), icon: AlignCenterIcon, align: 'center' },
-      { id: 'align-right', title: t('Align right'), icon: AlignRightIcon, align: 'right' },
-      { id: 'preview', title: t('Toggle preview'), icon: EyeIcon, fn: 'togglePreview' },
-    ];
+      // TRANSLATORS: Tooltip of a text editor button
+      { id: 'bold', title: t('formvox', 'Bold'), icon: BoldIcon, fn: 'toggleBold' },
+      // TRANSLATORS: Tooltip of a text editor button
+      { id: 'italic', title: t('formvox', 'Italic'), icon: ItalicIcon, fn: 'toggleItalic' },
+      // TRANSLATORS: Noun: tooltip of a text editor button, and a page block type
+      { id: 'heading', title: t('formvox', 'Heading'), icon: HeadingIcon, fn: 'toggleHeadingSmaller' },
+      // TRANSLATORS: Tooltip of a text editor button
+      { id: 'ul', title: t('formvox', 'Bulleted list'), icon: ListIcon, fn: 'toggleUnorderedList' },
+      // TRANSLATORS: Tooltip of a text editor button
+      { id: 'ol', title: t('formvox', 'Numbered list'), icon: OrderedIcon, fn: 'toggleOrderedList' },
+      // TRANSLATORS: Noun: tooltip of the text editor button that inserts a link
+      { id: 'link', title: t('formvox', 'Link'), icon: LinkIcon, fn: 'drawLink' },
+      // TRANSLATORS: Noun: tooltip of the text editor button that inserts an image, and a page block type
+      { id: 'image', title: t('formvox', 'Image'), icon: ImageIcon, fn: 'drawImage' },
+      // TRANSLATORS: Tooltip of a text editor button
+      { id: 'align-left', title: t('formvox', 'Align left'), icon: AlignLeftIcon, align: 'left' },
+      // TRANSLATORS: Tooltip of a text editor button
+      { id: 'align-center', title: t('formvox', 'Align center'), icon: AlignCenterIcon, align: 'center' },
+      // TRANSLATORS: Tooltip of a text editor button
+      { id: 'align-right', title: t('formvox', 'Align right'), icon: AlignRightIcon, align: 'right' },
+      // TRANSLATORS: Tooltip of the text editor button that shows or hides the preview
+      { id: 'preview', title: t('formvox', 'Toggle preview'), icon: EyeIcon, fn: 'togglePreview' },
+    ].filter((a) => a.id !== 'image' || externalImages);
 
     const run = (a) => {
       // Alignment buttons don't mutate the markdown — they emit an update
@@ -301,19 +329,8 @@ export default {
       color: var(--color-main-text);
       padding: 12px 16px;
 
-      h1 { font-size: 1.6em; font-weight: 700; margin: 0.5em 0 0.3em; }
-      h2 { font-size: 1.35em; font-weight: 700; margin: 0.5em 0 0.3em; }
-      h3 { font-size: 1.15em; font-weight: 700; margin: 0.5em 0 0.3em; }
-      h4, h5, h6 { font-weight: 700; margin: 0.5em 0 0.3em; }
-      p { margin: 0.4em 0; }
-      ul { list-style: disc; padding-left: 1.5em; margin: 0.4em 0; }
-      ol { list-style: decimal; padding-left: 1.5em; margin: 0.4em 0; }
-      li { margin: 0.2em 0; }
-      a { color: var(--color-primary-element); text-decoration: underline; }
-      code { background: var(--color-background-hover); padding: 2px 4px; border-radius: 3px; font-family: monospace; }
-      pre { background: var(--color-background-hover); padding: 8px; border-radius: 4px; overflow-x: auto; }
-      blockquote { border-left: 3px solid var(--color-border); padding-left: 12px; color: var(--color-text-maxcontrast); margin: 0.4em 0; }
-      img { max-width: 100%; height: auto; }
+      // EasyMDE's own light grey would hide the code in dark mode.
+      pre { background: var(--fv-markdown-code-bg); }
     }
   }
 }

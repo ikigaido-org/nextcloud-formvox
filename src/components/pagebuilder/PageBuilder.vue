@@ -1,8 +1,9 @@
 <template>
   <div class="page-builder">
     <div class="builder-header">
-      <h2>{{ t('Page builder') }}</h2>
-      <p class="description">{{ t('Customize the appearance of your public forms.') }}</p>
+      <!-- TRANSLATORS: Heading of the editor for the page around a form -->
+      <h2>{{ t('formvox', 'Page builder') }}</h2>
+      <p class="description">{{ t('formvox', 'Customize the appearance of your public forms.') }}</p>
     </div>
 
     <div class="builder-tabs">
@@ -21,7 +22,8 @@
         @click="activeZone = 'styles'"
       >
         <CogIcon :size="16" />
-        {{ t('Global styles') }}
+        <!-- TRANSLATORS: Heading of the colors and fonts that apply to the whole page -->
+        {{ t('formvox', 'Global styles') }}
       </button>
     </div>
 
@@ -30,7 +32,8 @@
       <div v-if="activeZone === 'styles'" class="styles-panel">
         <!-- Theme Presets -->
         <div class="style-field">
-          <label>{{ t('Theme presets') }}</label>
+          <!-- TRANSLATORS: Label above ready-made color themes -->
+          <label>{{ t('formvox', 'Theme presets') }}</label>
           <div class="theme-presets">
             <button
               v-for="preset in themePresets"
@@ -50,17 +53,19 @@
 
         <!-- Custom Colors -->
         <div class="style-field">
-          <label>{{ t('Primary color') }}</label>
+          <!-- TRANSLATORS: Label: the main color of buttons and accents -->
+          <label>{{ t('formvox', 'Primary color') }}</label>
           <div class="color-input">
-            <input v-model="globalStyles.primaryColor" type="color" @change="saveStyles" />
-            <input v-model="globalStyles.primaryColor" type="text" @change="saveStyles" />
+            <input :value="swatch('primaryColor')" type="color" @input="globalStyles.primaryColor = $event.target.value" @change="saveStyles" />
+            <input v-model="globalStyles.primaryColor" type="text" :placeholder="t('formvox', 'Default')" @change="saveStyles" />
           </div>
         </div>
         <div class="style-field">
-          <label>{{ t('Background color') }}</label>
+          <!-- TRANSLATORS: Label -->
+          <label>{{ t('formvox', 'Background color') }}</label>
           <div class="color-input">
-            <input v-model="globalStyles.backgroundColor" type="color" @change="saveStyles" />
-            <input v-model="globalStyles.backgroundColor" type="text" @change="saveStyles" />
+            <input :value="swatch('backgroundColor')" type="color" @input="globalStyles.backgroundColor = $event.target.value" @change="saveStyles" />
+            <input v-model="globalStyles.backgroundColor" type="text" :placeholder="t('formvox', 'Default')" @change="saveStyles" />
           </div>
         </div>
       </div>
@@ -73,6 +78,7 @@
               v-model="currentBlocks"
               item-key="id"
               handle=".block-handle"
+              :set-data="noDragText"
               @end="onDragEnd"
             >
               <template #item="{ element }">
@@ -81,6 +87,14 @@
                   :class="{ selected: selectedBlockId === element.id }"
                   @click="selectBlock(element.id)"
                 >
+                  <!-- Lies over the block for the keyboard; the mouse goes through it to the block, as before. -->
+                  <button
+                    type="button"
+                    class="block-select"
+                    :aria-label="blockLabel(element.type)"
+                    :aria-pressed="selectedBlockId === element.id ? 'true' : 'false'"
+                    @click.stop="selectBlock(element.id)"
+                  />
                   <div class="block-handle">
                     <DragIcon :size="16" />
                   </div>
@@ -88,13 +102,13 @@
                     <BlockRenderer
                       :block="element"
                       :edit-mode="true"
-                      :global-styles="globalStyles"
+                      :global-styles="listBlockStyles"
                       @update="updateBlock"
                       @upload-image="uploadBlockImage"
                     />
                   </div>
                   <div class="block-actions">
-                    <NcButton type="tertiary" @click.stop="deleteBlock(element.id)">
+                    <NcButton variant="tertiary" :aria-label="t('formvox', 'Delete')" @click.stop="deleteBlock(element.id)">
                       <template #icon>
                         <DeleteIcon :size="16" />
                       </template>
@@ -105,7 +119,7 @@
             </draggable>
 
             <div v-if="currentBlocks.length === 0" class="empty-zone">
-              <p>{{ t('No blocks yet. Add one below.') }}</p>
+              <p>{{ t('formvox', 'No blocks yet. Add one below.') }}</p>
             </div>
 
             <NcActions class="add-block-menu">
@@ -126,29 +140,34 @@
           </div>
 
           <div v-if="selectedBlock" class="block-editor">
-            <h3>{{ t('Block settings') }}</h3>
+            <!-- TRANSLATORS: Heading of the settings of the selected page block -->
+            <h3>{{ t('formvox', 'Block settings') }}</h3>
 
             <!-- Alignment -->
             <div class="editor-field">
-              <label>{{ t('Alignment') }}</label>
+              <!-- TRANSLATORS: Label -->
+              <label>{{ t('formvox', 'Alignment') }}</label>
               <div class="alignment-buttons">
                 <button
                   :class="{ active: selectedBlock.alignment === 'left' }"
                   @click="updateBlockAlignment('left')"
                 >
-                  {{ t('Left') }}
+                  <!-- TRANSLATORS: Alignment option -->
+                  {{ t('formvox', 'Left') }}
                 </button>
                 <button
                   :class="{ active: selectedBlock.alignment === 'center' }"
                   @click="updateBlockAlignment('center')"
                 >
-                  {{ t('Center') }}
+                  <!-- TRANSLATORS: Alignment option -->
+                  {{ t('formvox', 'Center') }}
                 </button>
                 <button
                   :class="{ active: selectedBlock.alignment === 'right' }"
                   @click="updateBlockAlignment('right')"
                 >
-                  {{ t('Right') }}
+                  <!-- TRANSLATORS: Alignment option -->
+                  {{ t('formvox', 'Right') }}
                 </button>
               </div>
             </div>
@@ -156,7 +175,8 @@
             <!-- Block-specific settings -->
             <template v-if="selectedBlock.type === 'heading'">
               <div class="editor-field">
-                <label>{{ t('Level') }}</label>
+                <!-- TRANSLATORS: Label: the size level of a heading, H1 to H4 -->
+                <label>{{ t('formvox', 'Level') }}</label>
                 <NcSelect
                   v-model="selectedBlock.settings.level"
                   :options="headingLevels"
@@ -164,24 +184,25 @@
                 />
               </div>
               <div class="editor-field">
-                <label>{{ t('Text') }}</label>
+                <label>{{ t('formvox', 'Text') }}</label>
                 <NcTextField
                   v-model="selectedBlock.settings.text"
                   @update:model-value="debouncedSave"
                 />
               </div>
               <div class="editor-field">
-                <label>{{ t('Color') }}</label>
+                <!-- TRANSLATORS: Label -->
+                <label>{{ t('formvox', 'Color') }}</label>
                 <div class="color-input">
                   <input
                     v-model="selectedBlock.settings.color"
                     type="color"
                     @change="saveLayout"
                   />
-                  <input
+                  <!-- TRANSLATORS: Placeholder: the default color is used -->
+                  <input :placeholder="t('formvox', 'Default')"
                     v-model="selectedBlock.settings.color"
                     type="text"
-                    :placeholder="t('Default')"
                     @change="saveLayout"
                   />
                   <button
@@ -197,7 +218,8 @@
 
             <template v-else-if="selectedBlock.type === 'text'">
               <div class="editor-field">
-                <label>{{ t('Content') }}</label>
+                <!-- TRANSLATORS: Label of the text of a block -->
+                <label>{{ t('formvox', 'Content') }}</label>
                 <NcTextArea
                   v-model="selectedBlock.settings.content"
                   :rows="4"
@@ -205,7 +227,7 @@
                 />
               </div>
               <div class="editor-field">
-                <label>{{ t('Color') }}</label>
+                <label>{{ t('formvox', 'Color') }}</label>
                 <div class="color-input">
                   <input
                     v-model="selectedBlock.settings.color"
@@ -215,7 +237,7 @@
                   <input
                     v-model="selectedBlock.settings.color"
                     type="text"
-                    :placeholder="t('Default')"
+                    :placeholder="t('formvox', 'Default')"
                     @change="saveLayout"
                   />
                   <button
@@ -231,7 +253,8 @@
 
             <template v-else-if="selectedBlock.type === 'spacer'">
               <div class="editor-field">
-                <label>{{ t('Size') }}</label>
+                <!-- TRANSLATORS: Label of the height of a spacer block -->
+                <label>{{ t('formvox', 'Size') }}</label>
                 <NcSelect
                   v-model="selectedBlock.settings.size"
                   :options="spacerSizes"
@@ -242,7 +265,7 @@
 
             <template v-else-if="selectedBlock.type === 'divider'">
               <div class="editor-field">
-                <label>{{ t('Color') }}</label>
+                <label>{{ t('formvox', 'Color') }}</label>
                 <input
                   v-model="selectedBlock.settings.color"
                   type="color"
@@ -250,7 +273,8 @@
                 />
               </div>
               <div class="editor-field">
-                <label>{{ t('Style') }}</label>
+                <!-- TRANSLATORS: Label of the line style of a divider (solid, dashed, dotted) -->
+                <label>{{ t('formvox', 'Style') }}</label>
                 <NcSelect
                   v-model="selectedBlock.settings.style"
                   :options="dividerStyles"
@@ -261,14 +285,16 @@
 
             <template v-else-if="selectedBlock.type === 'button'">
               <div class="editor-field">
-                <label>{{ t('Button text') }}</label>
+                <!-- TRANSLATORS: Label -->
+                <label>{{ t('formvox', 'Button text') }}</label>
                 <NcTextField
                   v-model="selectedBlock.settings.text"
                   @update:model-value="debouncedSave"
                 />
               </div>
               <div class="editor-field">
-                <label>{{ t('URL') }}</label>
+                <!-- TRANSLATORS: Label of a web address field -->
+                <label>{{ t('formvox', 'URL') }}</label>
                 <NcTextField
                   v-model="selectedBlock.settings.url"
                   placeholder="https://..."
@@ -276,7 +302,7 @@
                 />
               </div>
               <div class="editor-field">
-                <label>{{ t('Background color') }}</label>
+                <label>{{ t('formvox', 'Background color') }}</label>
                 <div class="color-input">
                   <input
                     v-model="selectedBlock.settings.backgroundColor"
@@ -286,7 +312,7 @@
                   <input
                     v-model="selectedBlock.settings.backgroundColor"
                     type="text"
-                    :placeholder="t('Primary color')"
+                    :placeholder="t('formvox', 'Primary color')"
                     @change="saveLayout"
                   />
                   <button
@@ -299,7 +325,8 @@
                 </div>
               </div>
               <div class="editor-field">
-                <label>{{ t('Text color') }}</label>
+                <!-- TRANSLATORS: Label -->
+                <label>{{ t('formvox', 'Text color') }}</label>
                 <div class="color-input">
                   <input
                     v-model="selectedBlock.settings.textColor"
@@ -326,18 +353,19 @@
                   :model-value="selectedBlock.settings.newTab"
                   @update:model-value="(val) => { selectedBlock.settings.newTab = val; saveLayout(); }"
                 >
-                  {{ t('Open in new tab') }}
+                  {{ t('formvox', 'Open in new tab') }}
                 </NcCheckboxRadioSwitch>
               </div>
             </template>
 
             <template v-else-if="selectedBlock.type === 'html'">
               <div class="editor-field">
-                <label>{{ t('HTML Content') }}</label>
+                <!-- TRANSLATORS: Label of a block with HTML code -->
+                <label>{{ t('formvox', 'HTML content') }}</label>
                 <NcTextArea
                   v-model="selectedBlock.settings.content"
                   :rows="6"
-                  placeholder="<p>Your HTML here...</p>"
+                  :placeholder="`<p>${t('formvox', 'Your HTML here …')}</p>`"
                   @update:model-value="debouncedSave"
                 />
               </div>
@@ -345,10 +373,11 @@
 
             <template v-else-if="selectedBlock.type === 'image'">
               <div class="editor-field">
-                <label>{{ t('Alt text') }}</label>
-                <NcTextField
+                <!-- TRANSLATORS: Label: a text that describes an image for screen readers -->
+                <label>{{ t('formvox', 'Alt text') }}</label>
+                <!-- TRANSLATORS: Placeholder of the alt text field -->
+                <NcTextField :placeholder="t('formvox', 'Image description')"
                   v-model="selectedBlock.settings.alt"
-                  :placeholder="t('Image description')"
                   @update:model-value="debouncedSave"
                 />
               </div>
@@ -356,7 +385,8 @@
 
             <template v-else-if="selectedBlock.type === 'socialLinks'">
               <div class="editor-field">
-                <label>{{ t('Social links') }}</label>
+                <!-- TRANSLATORS: Page block type with links to social media -->
+                <label>{{ t('formvox', 'Social links') }}</label>
                 <div
                   v-for="platform in socialPlatforms"
                   :key="platform.id"
@@ -374,7 +404,7 @@
 
             <template v-else-if="selectedBlock.type === 'progressBar'">
               <div class="editor-field">
-                <label>{{ t('Demo progress (%)') }}</label>
+                <label>{{ t('formvox', 'Demo progress (%)') }}</label>
                 <NcTextField
                   :model-value="String(selectedBlock.settings.demoProgress ?? 50)"
                   type="number"
@@ -384,7 +414,8 @@
                 />
               </div>
               <div class="editor-field">
-                <label>{{ t('Bar color') }}</label>
+                <!-- TRANSLATORS: Label: the color of a progress bar -->
+                <label>{{ t('formvox', 'Bar color') }}</label>
                 <div class="color-input">
                   <input
                     v-model="selectedBlock.settings.color"
@@ -394,7 +425,7 @@
                   <input
                     v-model="selectedBlock.settings.color"
                     type="text"
-                    :placeholder="t('Primary color')"
+                    :placeholder="t('formvox', 'Primary color')"
                     @change="saveLayout"
                   />
                   <button
@@ -411,7 +442,8 @@
                   :model-value="selectedBlock.settings.showPercentage"
                   @update:model-value="(val) => { selectedBlock.settings.showPercentage = val; saveLayout(); }"
                 >
-                  {{ t('Show percentage') }}
+                  <!-- TRANSLATORS: Checkbox -->
+                  {{ t('formvox', 'Show percentage') }}
                 </NcCheckboxRadioSwitch>
               </div>
             </template>
@@ -422,33 +454,37 @@
 
     <!-- Preview -->
     <div class="builder-preview">
-      <h3>{{ t('Preview') }}</h3>
-      <div class="preview-container" :style="previewStyles">
+      <!-- TRANSLATORS: Noun: heading of the preview, and a button that shows it -->
+      <h3>{{ t('formvox', 'Preview') }}</h3>
+      <div class="preview-container" :class="{ branded: '--formvox-text-primary' in previewStyles }" :style="previewStyles">
         <div v-for="block in layout.header" :key="block.id" class="preview-block">
-          <BlockRenderer :block="block" :edit-mode="true" :global-styles="globalStyles" />
+          <BlockRenderer :block="block" :edit-mode="true" :global-styles="previewBlockStyles" />
         </div>
         <div class="preview-form-placeholder">
-          <div class="form-title">{{ t('Form title') }}</div>
-          <div class="form-question">{{ t('Sample question') }}</div>
+          <div class="form-title">{{ t('formvox', 'Form title') }}</div>
+          <!-- TRANSLATORS: Example text in the preview -->
+          <div class="form-question">{{ t('formvox', 'Sample question') }}</div>
           <div class="form-input"></div>
-          <div class="form-button" :style="{ backgroundColor: globalStyles.primaryColor }">
-            {{ t('Submit') }}
+          <div class="form-button">
+            <!-- TRANSLATORS: Verb: button that sends the answers of a form -->
+            {{ t('formvox', 'Submit') }}
           </div>
         </div>
         <div v-for="block in layout.footer" :key="block.id" class="preview-block">
-          <BlockRenderer :block="block" :edit-mode="true" :global-styles="globalStyles" />
+          <BlockRenderer :block="block" :edit-mode="true" :global-styles="previewBlockStyles" />
         </div>
       </div>
     </div>
 
     <div v-if="saving" class="saving-indicator">
-      {{ t('Saving …') }}
+      <!-- TRANSLATORS: Button text while saving; keep it short -->
+      {{ t('formvox', 'Saving …') }}
     </div>
   </div>
 </template>
 
 <script>
-import { ref, reactive, computed, watch } from 'vue';
+import { ref, reactive, computed, watch, onMounted } from 'vue';
 import {
   NcButton,
   NcActions,
@@ -462,7 +498,10 @@ import { generateUrl } from '@nextcloud/router';
 import axios from '@nextcloud/axios';
 import { showError, showSuccess } from '@nextcloud/dialogs';
 import { t } from '@/utils/l10n';
+import { blockStyles, brandingTokens, isHexColour, parseHex } from '@/utils/contrast';
+import { readThemeColours } from '@/utils/themeColours';
 import { v4 as uuidv4 } from 'uuid';
+import { noDragText } from '@/utils/dragText';
 import draggable from 'vuedraggable';
 import BlockRenderer from './BlockRenderer.vue';
 import PlusIcon from '../icons/PlusIcon.vue';
@@ -540,22 +579,29 @@ export default {
     let saveTimeout = null;
 
     const zones = [
-      { id: 'header', label: t('Header') },
-      { id: 'footer', label: t('Footer') },
-      { id: 'thankYou', label: t('Thank you page') },
+      // TRANSLATORS: Noun: the area above the form
+      { id: 'header', label: t('formvox', 'Header') },
+      // TRANSLATORS: Noun: the area below the form
+      { id: 'footer', label: t('formvox', 'Footer') },
+      { id: 'thankYou', label: t('formvox', 'Thank you page') },
     ];
 
     const blockTypes = [
-      { type: 'logo', label: t('Logo'), icon: ImageIcon },
-      { type: 'heading', label: t('Heading'), icon: TextIcon },
-      { type: 'text', label: t('Text'), icon: TextIcon },
-      { type: 'image', label: t('Image'), icon: ImageIcon },
-      { type: 'spacer', label: t('Spacer'), icon: TextIcon },
-      { type: 'divider', label: t('Divider'), icon: TextIcon },
-      { type: 'button', label: t('Button'), icon: TextIcon },
-      { type: 'socialLinks', label: t('Social links'), icon: TextIcon },
-      { type: 'html', label: t('HTML'), icon: TextIcon },
-      { type: 'progressBar', label: t('Progress bar'), icon: TextIcon },
+      // TRANSLATORS: Noun: page block type, and the alternative text of the logo image
+      { type: 'logo', label: t('formvox', 'Logo'), icon: ImageIcon },
+      { type: 'heading', label: t('formvox', 'Heading'), icon: TextIcon },
+      { type: 'text', label: t('formvox', 'Text'), icon: TextIcon },
+      { type: 'image', label: t('formvox', 'Image'), icon: ImageIcon },
+      // TRANSLATORS: Page block type: empty space
+      { type: 'spacer', label: t('formvox', 'Spacer'), icon: TextIcon },
+      // TRANSLATORS: Page block type: a horizontal line
+      { type: 'divider', label: t('formvox', 'Divider'), icon: TextIcon },
+      // TRANSLATORS: Noun: page block type
+      { type: 'button', label: t('formvox', 'Button'), icon: TextIcon },
+      { type: 'socialLinks', label: t('formvox', 'Social links'), icon: TextIcon },
+      { type: 'html', label: 'HTML', icon: TextIcon },
+      // TRANSLATORS: Page block type
+      { type: 'progressBar', label: t('formvox', 'Progress bar'), icon: TextIcon },
     ];
 
     const headingLevels = [
@@ -566,15 +612,21 @@ export default {
     ];
 
     const spacerSizes = [
-      { value: 'small', label: t('Small (16px)') },
-      { value: 'medium', label: t('Medium (32px)') },
-      { value: 'large', label: t('Large (64px)') },
+      // TRANSLATORS: Size of a spacer block
+      { value: 'small', label: t('formvox', 'Small (16px)') },
+      // TRANSLATORS: Size of a spacer block
+      { value: 'medium', label: t('formvox', 'Medium (32px)') },
+      // TRANSLATORS: Size of a spacer block
+      { value: 'large', label: t('formvox', 'Large (64px)') },
     ];
 
     const dividerStyles = [
-      { value: 'solid', label: t('Solid') },
-      { value: 'dashed', label: t('Dashed') },
-      { value: 'dotted', label: t('Dotted') },
+      // TRANSLATORS: Line style of a divider
+      { value: 'solid', label: t('formvox', 'Solid') },
+      // TRANSLATORS: Line style of a divider
+      { value: 'dashed', label: t('formvox', 'Dashed') },
+      // TRANSLATORS: Line style of a divider
+      { value: 'dotted', label: t('formvox', 'Dotted') },
     ];
 
     const socialPlatforms = [
@@ -583,19 +635,28 @@ export default {
       { id: 'linkedin', label: 'LinkedIn', placeholder: 'https://linkedin.com/...' },
       { id: 'instagram', label: 'Instagram', placeholder: 'https://instagram.com/...' },
       { id: 'youtube', label: 'YouTube', placeholder: 'https://youtube.com/...' },
-      { id: 'website', label: t('Website'), placeholder: 'https://...' },
+      // TRANSLATORS: Label of the link to a website among the social links
+      { id: 'website', label: t('formvox', 'Website'), placeholder: 'https://...' },
     ];
 
     // Theme presets
     const themePresets = [
-      { id: 'nextcloud', name: 'Nextcloud', primaryColor: '#0082c9', backgroundColor: '#ffffff' },
-      { id: 'nextcloud-dark', name: 'Nextcloud Dark', primaryColor: '#0082c9', backgroundColor: '#171717' },
-      { id: 'ocean', name: 'Ocean', primaryColor: '#006494', backgroundColor: '#e8f4f8' },
-      { id: 'forest', name: 'Forest', primaryColor: '#2d6a4f', backgroundColor: '#f1faee' },
-      { id: 'sunset', name: 'Sunset', primaryColor: '#e07a5f', backgroundColor: '#fff8f0' },
-      { id: 'purple', name: 'Purple', primaryColor: '#7209b7', backgroundColor: '#faf5ff' },
-      { id: 'dark', name: 'Dark', primaryColor: '#818cf8', backgroundColor: '#1e1e2e' },
-      { id: 'minimal', name: 'Minimal', primaryColor: '#374151', backgroundColor: '#ffffff' },
+      // Nextcloud's own primary element colour, on which white text reads.
+      { id: 'nextcloud', name: 'Nextcloud', primaryColor: '#00679e', backgroundColor: '#ffffff' },
+      // Nextcloud's own primary colour in its dark theme.
+      // TRANSLATORS: Name of a color theme for a form page; Nextcloud is the product name
+      { id: 'nextcloud-dark', name: t('formvox', 'Nextcloud dark'), primaryColor: '#0091f2', backgroundColor: '#171717' },
+      // TRANSLATORS: Name of a color theme for a form page
+      { id: 'ocean', name: t('formvox', 'Ocean'), primaryColor: '#006494', backgroundColor: '#e8f4f8' },
+      // TRANSLATORS: Name of a color theme for a form page
+      { id: 'forest', name: t('formvox', 'Forest'), primaryColor: '#2d6a4f', backgroundColor: '#f1faee' },
+      // TRANSLATORS: Name of a color theme for a form page
+      { id: 'sunset', name: t('formvox', 'Sunset'), primaryColor: '#e07a5f', backgroundColor: '#fff8f0' },
+      { id: 'purple', name: t('formvox', 'Purple'), primaryColor: '#7209b7', backgroundColor: '#faf5ff' },
+      // TRANSLATORS: Name of a color theme for a form page
+      { id: 'dark', name: t('formvox', 'Dark'), primaryColor: '#818cf8', backgroundColor: '#1e1e2e' },
+      // TRANSLATORS: Name of a color theme for a form page
+      { id: 'minimal', name: t('formvox', 'Minimal'), primaryColor: '#374151', backgroundColor: '#ffffff' },
     ];
 
     const currentBlocks = computed({
@@ -610,9 +671,26 @@ export default {
       return currentBlocks.value.find(b => b.id === selectedBlockId.value);
     });
 
-    const previewStyles = computed(() => ({
-      backgroundColor: globalStyles.backgroundColor,
-    }));
+    // An empty colour follows the Nextcloud theme, so its swatch shows that colour instead of black.
+    const themeColours = { primaryColor: '--color-primary-element', backgroundColor: '--color-main-background' };
+    const swatch = (key) => {
+      const colour = isHexColour(globalStyles[key])
+        ? globalStyles[key]
+        : getComputedStyle(document.body).getPropertyValue(themeColours[key]).trim();
+      const rgb = parseHex(colour);
+      // A colour input only takes #rrggbb.
+      return rgb ? '#' + rgb.map((c) => c.toString(16).padStart(2, '0')).join('') : '#000000';
+    };
+
+    // The same tokens and block colours the public page draws, so the preview is what visitors see.
+    const theme = ref({ accent: null, text: null, surfaces: [], page: null });
+    onMounted(() => {
+      theme.value = readThemeColours();
+    });
+    const previewStyles = computed(() => brandingTokens(globalStyles, theme.value));
+    const previewBlockStyles = computed(() => blockStyles(globalStyles, previewStyles.value, theme.value, false));
+    // The block list draws on the editor's own card, so own colours are checked against that.
+    const listBlockStyles = computed(() => blockStyles(globalStyles, {}, { ...theme.value, page: theme.value.surfaces[0] ?? null }, false));
 
     // Emit branding update for embedded mode
     const emitBrandingUpdate = () => {
@@ -633,7 +711,7 @@ export default {
       try {
         await axios.put(generateUrl('/apps/formvox/api/branding/layout'), { layout });
       } catch (error) {
-        showError(t('Failed to save layout'));
+        showError(t('formvox', 'Failed to save layout'));
         console.error(error);
       } finally {
         saving.value = false;
@@ -649,7 +727,7 @@ export default {
       try {
         await axios.put(generateUrl('/apps/formvox/api/branding/styles'), { globalStyles });
       } catch (error) {
-        showError(t('Failed to save styles'));
+        showError(t('formvox', 'Failed to save styles'));
         console.error(error);
       } finally {
         saving.value = false;
@@ -684,7 +762,8 @@ export default {
         case 'divider':
           return { color: '#cccccc', style: 'solid', thickness: 1 };
         case 'button':
-          return { text: 'Click here', url: '', newTab: false };
+          // TRANSLATORS: Default text of a new button block
+          return { text: t('formvox', 'Click here'), url: '', newTab: false };
         case 'socialLinks':
           return { links: [] };
         case 'progressBar':
@@ -708,6 +787,8 @@ export default {
     const selectBlock = (blockId) => {
       selectedBlockId.value = blockId;
     };
+
+    const blockLabel = (type) => blockTypes.find(b => b.type === type)?.label || type;
 
     const updateBlock = (updatedBlock) => {
       const index = currentBlocks.value.findIndex(b => b.id === updatedBlock.id);
@@ -755,9 +836,10 @@ export default {
           block.settings.imageUrl = viewUrl + '?t=' + Date.now();
           saveLayout();
         }
-        showSuccess(t('Image uploaded'));
+        // TRANSLATORS: Confirmation message
+        showSuccess(t('formvox', 'Image uploaded'));
       } catch (error) {
-        showError(error.response?.data?.error || t('Failed to upload image'));
+        showError(error.response?.data?.error || t('formvox', 'Failed to upload image'));
         console.error(error);
       } finally {
         saving.value = false;
@@ -797,6 +879,7 @@ export default {
     };
 
     return {
+      noDragText,
       layout,
       globalStyles,
       saving,
@@ -811,12 +894,16 @@ export default {
       currentBlocks,
       selectedBlock,
       previewStyles,
+      previewBlockStyles,
+      listBlockStyles,
+      swatch,
       saveLayout,
       saveStyles,
       debouncedSave,
       addBlock,
       deleteBlock,
       selectBlock,
+      blockLabel,
       updateBlock,
       updateBlockAlignment,
       onDragEnd,
@@ -869,16 +956,12 @@ export default {
       align-items: center;
       gap: 6px;
       background: var(--color-primary-element-light);
-      color: var(--color-primary);
+      color: var(--color-primary-element-light-text);
 
-      &:hover {
-        background: var(--color-primary-element);
-        color: white;
-      }
-
+      &:hover,
       &.active {
-        background: var(--color-primary);
-        color: white;
+        background: var(--color-primary-element);
+        color: var(--color-primary-element-text);
       }
     }
   }
@@ -903,8 +986,8 @@ export default {
       gap: 8px;
       align-items: center;
 
-      input[type="color"] { width: 40px; height: 40px; padding: 2px; border: 1px solid var(--color-border); border-radius: var(--border-radius); cursor: pointer; }
-      input[type="text"] { width: 100px; padding: 8px; border: 1px solid var(--color-border); border-radius: var(--border-radius); font-family: monospace; }
+      input[type="color"] { width: 40px; height: 40px; padding: 2px; border: 1px solid var(--color-border-maxcontrast); border-radius: var(--border-radius); cursor: pointer; }
+      input[type="text"] { width: 100px; padding: 8px; border: 1px solid var(--color-border-maxcontrast); border-radius: var(--border-radius); font-family: monospace; }
     }
 
     .theme-presets {
@@ -930,7 +1013,7 @@ export default {
         }
 
         &.active {
-          border-color: var(--color-primary);
+          border-color: var(--color-primary-element);
           box-shadow: 0 0 0 2px var(--color-primary-element-light);
         }
 
@@ -942,7 +1025,7 @@ export default {
             width: 24px;
             height: 24px;
             border-radius: 50%;
-            border: 1px solid var(--color-border);
+            border: 1px solid var(--color-border-maxcontrast);
           }
         }
 
@@ -970,6 +1053,7 @@ export default {
 }
 
 .block-item {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -983,10 +1067,29 @@ export default {
   &:hover { border-color: var(--color-border-dark); }
   &.selected { border-color: var(--color-primary); }
 
+  .block-select {
+    position: absolute;
+    inset: -2px;
+    margin: 0;
+    padding: 0;
+    min-height: 0;
+    background: transparent;
+    border: none;
+    border-radius: inherit;
+    pointer-events: none;
+
+    &:focus-visible {
+      outline: 2px solid var(--color-main-text);
+      outline-offset: 2px;
+    }
+  }
+
   .block-handle { cursor: grab; padding: 4px; color: var(--color-text-maxcontrast); }
   .block-content { flex: 1; min-width: 0; }
   .block-actions { opacity: 0; transition: opacity 0.2s; }
-  &:hover .block-actions { opacity: 1; }
+  // Shown to the keyboard too, else Delete takes the focus unseen.
+  &:hover .block-actions,
+  &:has(:focus-visible) .block-actions { opacity: 1; }
 }
 
 .empty-zone {
@@ -1021,7 +1124,7 @@ export default {
       width: 40px;
       height: 40px;
       padding: 2px;
-      border: 1px solid var(--color-border);
+      border: 1px solid var(--color-border-maxcontrast);
       border-radius: var(--border-radius);
       cursor: pointer;
     }
@@ -1029,7 +1132,7 @@ export default {
     input[type="text"] {
       width: 100px;
       padding: 8px;
-      border: 1px solid var(--color-border);
+      border: 1px solid var(--color-border-maxcontrast);
       border-radius: var(--border-radius);
       font-family: monospace;
     }
@@ -1063,7 +1166,7 @@ export default {
       cursor: pointer;
 
       &:hover { background: var(--color-background-hover); }
-      &.active { background: var(--color-primary); color: white; border-color: var(--color-primary); }
+      &.active { background: var(--color-primary-element); color: var(--color-primary-element-text); border-color: var(--color-primary-element); }
     }
   }
 
@@ -1080,22 +1183,45 @@ export default {
 .builder-preview {
   h3 { margin: 0 0 12px; font-size: 16px; }
 
+  // The public page's theme tokens (css/public.css); a branding sets its own inline (previewStyles).
   .preview-container {
+    --formvox-page-bg: var(--color-background-dark, var(--color-main-background));
+    --formvox-page-text: var(--color-main-text);
+    --formvox-bg-primary: var(--color-main-background);
+    --formvox-text-primary: var(--color-main-text);
+    --formvox-text-secondary: var(--color-text-maxcontrast);
+    --formvox-accent: var(--color-primary-element);
+    --formvox-accent-text: var(--color-primary-element-text);
     padding: 24px;
-    border: 1px solid var(--color-border);
     border-radius: var(--border-radius-large);
+    background: var(--formvox-page-bg);
+    color: var(--formvox-page-text);
+  }
+
+  // Header and footer blocks sit on the page and read the Nextcloud text colours, as on the public page.
+  .preview-block {
+    --color-main-text: var(--formvox-page-text);
+    --color-text-maxcontrast: var(--formvox-page-text);
+  }
+
+  // As on the public page, a branded card's accent drawn by the blocks is the ink.
+  .preview-container.branded .preview-block {
+    --color-primary-element: var(--formvox-accent-ink, var(--formvox-accent));
+    --color-primary-element-text: var(--formvox-accent-ink-text, var(--formvox-accent-text));
   }
 
   .preview-form-placeholder {
-    padding: 20px 0;
-    border-top: 1px dashed var(--color-border);
-    border-bottom: 1px dashed var(--color-border);
+    padding: 20px;
     margin: 16px 0;
+    border-radius: 12px;
+    background: var(--formvox-bg-primary);
+    color: var(--formvox-text-primary);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
 
     .form-title { font-size: 20px; font-weight: 600; margin-bottom: 16px; }
     .form-question { font-weight: 500; margin-bottom: 8px; }
-    .form-input { height: 40px; border: 1px solid var(--color-border); border-radius: var(--border-radius); margin-bottom: 16px; }
-    .form-button { display: inline-block; padding: 10px 24px; color: white; border-radius: var(--border-radius-large); font-weight: 500; }
+    .form-input { height: 40px; border: 2px solid var(--formvox-text-secondary); border-radius: 8px; margin-bottom: 16px; }
+    .form-button { display: inline-block; padding: 10px 24px; background: var(--formvox-accent); color: var(--formvox-accent-text); border-radius: var(--border-radius-large); font-weight: 500; }
   }
 }
 
@@ -1104,8 +1230,8 @@ export default {
   bottom: 20px;
   right: 20px;
   padding: 12px 20px;
-  background: var(--color-primary);
-  color: white;
+  background: var(--color-primary-element);
+  color: var(--color-primary-element-text);
   border-radius: var(--border-radius-large);
   font-weight: 500;
 }

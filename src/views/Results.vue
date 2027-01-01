@@ -5,7 +5,10 @@
         <div class="results-header">
           <h1>{{ form.title }}</h1>
           <p class="response-count">
-            {{ t('{count} responses', { count: summary.responseCount }) }}
+            {{ n('formvox', '%n response', '%n responses', summary.responseCount) }}
+          </p>
+          <p v-if="loadingMore" class="response-count loading-more">
+            {{ t('formvox', 'Loading more responses … {loaded} of {total}', { loaded: responses.length, total: summary.responseCount }) }}
           </p>
 
           <div class="header-actions">
@@ -13,24 +16,50 @@
               <template #icon>
                 <EditIcon :size="20" />
               </template>
-              {{ t('Edit form') }}
+              <!-- TRANSLATORS: Verb: button -->
+              {{ t('formvox', 'Edit form') }}
             </NcButton>
 
-            <NcActions>
-              <NcActionButton @click="exportCsv">
-                {{ t('Export CSV') }}
+            <NcActions v-if="permissions.canDownload || permissions.editSettings">
+              <NcActionButton v-if="permissions.canDownload" @click="exportCsv">
+                <template #icon>
+                  <CsvIcon :size="20" />
+                </template>
+                <!-- TRANSLATORS: Verb: button; CSV is a file format -->
+                {{ t('formvox', 'Export CSV') }}
               </NcActionButton>
-              <NcActionButton @click="exportExcel">
-                {{ t('Export Excel') }}
+              <NcActionButton v-if="permissions.canDownload" @click="exportExcel">
+                <template #icon>
+                  <ExcelIcon :size="20" />
+                </template>
+                <!-- TRANSLATORS: Verb: button; Excel is a product name -->
+                {{ t('formvox', 'Export Excel') }}
               </NcActionButton>
-              <NcActionButton @click="exportJson">
-                {{ t('Export JSON') }}
+              <NcActionButton v-if="permissions.canDownload" @click="exportJson">
+                <template #icon>
+                  <JsonIcon :size="20" />
+                </template>
+                <!-- TRANSLATORS: Verb: button; JSON is a file format -->
+                {{ t('formvox', 'Export JSON') }}
               </NcActionButton>
-              <NcActionButton @click="exportAllOdt">
-                {{ t('Export ODT') }}
+              <NcActionButton v-if="permissions.canDownload" @click="exportAllOdt">
+                <template #icon>
+                  <OdtIcon :size="20" />
+                </template>
+                <!-- TRANSLATORS: Verb: button; ODT is the OpenDocument text format -->
+                {{ t('formvox', 'Export ODT') }}
               </NcActionButton>
-              <NcActionButton @click="showTemplateDialog = true">
-                {{ t('ODT template …') }}
+              <NcActionButton v-if="permissions.canDownload && keepsPdf" @click="exportPdfs">
+                <template #icon>
+                  <PdfIcon :size="20" />
+                </template>
+                {{ t('formvox', 'Export PDFs (ZIP)') }}
+              </NcActionButton>
+              <NcActionButton v-if="permissions.editSettings" @click="showTemplateDialog = true">
+                <template #icon>
+                  <TemplateIcon :size="20" />
+                </template>
+                {{ t('formvox', 'ODT template …') }}
               </NcActionButton>
             </NcActions>
           </div>
@@ -46,16 +75,18 @@
 
         <div class="view-toggle">
           <NcButton
-            :type="view === 'summary' ? 'primary' : 'secondary'"
+            :variant="view === 'summary' ? 'primary' : 'secondary'"
             @click="view = 'summary'"
           >
-            {{ t('Summary') }}
+            <!-- TRANSLATORS: Noun: name of a tab -->
+            {{ t('formvox', 'Summary') }}
           </NcButton>
           <NcButton
-            :type="view === 'responses' ? 'primary' : 'secondary'"
+            :variant="view === 'responses' ? 'primary' : 'secondary'"
             @click="view = 'responses'"
           >
-            {{ t('Individual responses') }}
+            <!-- TRANSLATORS: Name of a tab -->
+            {{ t('formvox', 'Individual responses') }}
           </NcButton>
         </div>
 
@@ -74,22 +105,25 @@
             <div v-if="isChoiceType(question.type)" class="chart-section">
               <div class="chart-toggle">
                 <NcButton
-                  :type="getChartType(question.id) === 'bar' ? 'primary' : 'tertiary'"
+                  :variant="getChartType(question.id) === 'bar' ? 'primary' : 'tertiary'"
                   @click="setChartType(question.id, 'bar')"
                 >
-                  {{ t('Bar') }}
+                  <!-- TRANSLATORS: Chart type: bar chart; keep it short -->
+                  {{ t('formvox', 'Bar') }}
                 </NcButton>
                 <NcButton
-                  :type="getChartType(question.id) === 'pie' ? 'primary' : 'tertiary'"
+                  :variant="getChartType(question.id) === 'pie' ? 'primary' : 'tertiary'"
                   @click="setChartType(question.id, 'pie')"
                 >
-                  {{ t('Pie') }}
+                  <!-- TRANSLATORS: Chart type: pie chart; keep it short -->
+                  {{ t('formvox', 'Pie') }}
                 </NcButton>
                 <NcButton
-                  :type="getChartType(question.id) === 'doughnut' ? 'primary' : 'tertiary'"
+                  :variant="getChartType(question.id) === 'doughnut' ? 'primary' : 'tertiary'"
                   @click="setChartType(question.id, 'doughnut')"
                 >
-                  {{ t('Doughnut') }}
+                  <!-- TRANSLATORS: Chart type: doughnut chart; keep it short -->
+                  {{ t('formvox', 'Doughnut') }}
                 </NcButton>
               </div>
 
@@ -123,15 +157,18 @@
 
             <div v-else-if="isNumericType(question.type)" class="numeric-stats">
               <div class="stat">
-                <span class="stat-label">{{ t('Average') }}</span>
+                <!-- TRANSLATORS: Noun: the mean of the numeric answers -->
+                <span class="stat-label">{{ t('formvox', 'Average') }}</span>
                 <span class="stat-value">{{ question.average }}</span>
               </div>
               <div class="stat">
-                <span class="stat-label">{{ t('Min') }}</span>
+                <!-- TRANSLATORS: Short for minimum; keep it short -->
+                <span class="stat-label">{{ t('formvox', 'Min') }}</span>
                 <span class="stat-value">{{ question.min }}</span>
               </div>
               <div class="stat">
-                <span class="stat-label">{{ t('Max') }}</span>
+                <!-- TRANSLATORS: Short for maximum; keep it short -->
+                <span class="stat-label">{{ t('formvox', 'Max') }}</span>
                 <span class="stat-value">{{ question.max }}</span>
               </div>
             </div>
@@ -169,23 +206,26 @@
             </div>
 
             <div v-else-if="isTableType(question.type)" class="table-summary">
-              <p>{{ t('{count} rows total across all responses', { count: question.answerCounts['[table]'] || 0 }) }}</p>
+              <!-- TRANSLATORS: %n is the number of table rows in all responses together -->
+              <p>{{ n('formvox', '%n row total across all responses', '%n rows total across all responses', question.answerCounts['[table]'] || 0) }}</p>
             </div>
 
             <div v-else-if="isFileType(question.type)" class="file-responses">
               <div class="file-header">
                 <p class="file-count">
-                  {{ question.answerCounts['[file]'] || 0 }} {{ t('files uploaded') }}
+                  <!-- TRANSLATORS: %n is the number of uploaded files -->
+                  {{ n('formvox', '%n file uploaded', '%n files uploaded', question.answerCounts['[file]'] || 0) }}
                 </p>
                 <NcButton
                   v-if="(question.answerCounts['[file]'] || 0) > 0"
-                  type="secondary"
+                  variant="secondary"
                   @click="downloadAllUploads"
                 >
                   <template #icon>
                     <DownloadIcon :size="20" />
                   </template>
-                  {{ t('Download all') }}
+                  <!-- TRANSLATORS: Verb: button -->
+                  {{ t('formvox', 'Download all') }}
                 </NcButton>
               </div>
               <div class="file-list">
@@ -208,7 +248,8 @@
 
             <div v-else class="text-responses">
               <p class="text-count">
-                {{ Object.keys(question.answerCounts).length }} {{ t('unique answers') }}
+                <!-- TRANSLATORS: %n is the number of different answers -->
+                {{ n('formvox', '%n unique answer', '%n unique answers', question.uniqueAnswers ?? Object.keys(question.answerCounts).length) }}
               </p>
             </div>
           </div>
@@ -217,7 +258,8 @@
         <div v-else class="responses-view">
           <div class="pagination-controls">
             <div class="pagination-info">
-              {{ t('Showing {start}-{end} of {total}', {
+              <!-- TRANSLATORS: {start} and {end} are row numbers, {total} the number of responses -->
+              {{ t('formvox', 'Showing {start}-{end} of {total}', {
                 start: (currentPage - 1) * pageSize + 1,
                 end: Math.min(currentPage * pageSize, responses.length),
                 total: responses.length
@@ -225,14 +267,14 @@
             </div>
             <div class="pagination-buttons">
               <NcButton
-                type="tertiary"
+                variant="tertiary"
                 :disabled="currentPage === 1"
                 @click="currentPage = 1"
               >
                 &laquo;
               </NcButton>
               <NcButton
-                type="tertiary"
+                variant="tertiary"
                 :disabled="currentPage === 1"
                 @click="currentPage--"
               >
@@ -240,14 +282,14 @@
               </NcButton>
               <span class="page-indicator">{{ currentPage }} / {{ totalPages }}</span>
               <NcButton
-                type="tertiary"
+                variant="tertiary"
                 :disabled="currentPage === totalPages"
                 @click="currentPage++"
               >
                 &rsaquo;
               </NcButton>
               <NcButton
-                type="tertiary"
+                variant="tertiary"
                 :disabled="currentPage === totalPages"
                 @click="currentPage = totalPages"
               >
@@ -255,7 +297,8 @@
               </NcButton>
             </div>
             <div class="page-size-selector">
-              <label>{{ t('Per page:') }}</label>
+              <!-- TRANSLATORS: Label of the number of rows per page -->
+              <label>{{ t('formvox', 'Per page:') }}</label>
               <select v-model="pageSize" @change="currentPage = 1">
                 <option :value="25">25</option>
                 <option :value="50">50</option>
@@ -269,8 +312,9 @@
             <thead>
               <tr>
                 <th class="actions-col"></th>
-                <th>{{ t('Date') }}</th>
-                <th>{{ t('Respondent') }}</th>
+                <th>{{ t('formvox', 'Date') }}</th>
+                <!-- TRANSLATORS: Column header: who answered -->
+                <th>{{ t('formvox', 'Respondent') }}</th>
                 <th v-for="question in answerableQuestions" :key="question.id">
                   {{ truncate(question.question, 30) }}
                 </th>
@@ -280,8 +324,9 @@
               <tr v-for="response in paginatedResponses" :key="response.id">
                 <td class="response-actions">
                   <NcButton
-                    type="tertiary"
-                    :title="t('Export ODT')"
+                    v-if="permissions.canDownload"
+                    variant="tertiary"
+                    :title="t('formvox', 'Export ODT')"
                     @click="exportResponseOdt(response)"
                   >
                     <template #icon>
@@ -289,8 +334,19 @@
                     </template>
                   </NcButton>
                   <NcButton
+                    v-if="permissions.canDownload && keepsPdf"
+                    variant="tertiary"
+                    :title="t('formvox', 'Download PDF')"
+                    :aria-label="t('formvox', 'Download PDF')"
+                    @click="downloadResponsePdf(response)"
+                  >
+                    <template #icon>
+                      <FileIcon :size="20" />
+                    </template>
+                  </NcButton>
+                  <NcButton
                     v-if="permissions.deleteResponses"
-                    type="error"
+                    variant="error"
                     @click="deleteResponse(response.id)"
                   >
                     <template #icon>
@@ -300,10 +356,9 @@
                 </td>
                 <td>{{ formatDate(response.submitted_at) }}</td>
                 <td>
-                  <span v-if="response.respondent.type === 'user'">
-                    {{ response.respondent.display_name }}
+                  <span :class="{ anonymous: respondentName(response, '') === '' }">
+                    {{ respondentName(response, t('formvox', 'Anonymous')) }}
                   </span>
-                  <span v-else class="anonymous">{{ t('Anonymous') }}</span>
                 </td>
                 <td v-for="question in answerableQuestions" :key="question.id">
                   <template v-if="isFileAnswer(response.answers[question.id])">
@@ -345,14 +400,14 @@
           <div v-if="totalPages > 1" class="pagination-controls bottom">
             <div class="pagination-buttons">
               <NcButton
-                type="tertiary"
+                variant="tertiary"
                 :disabled="currentPage === 1"
                 @click="currentPage = 1"
               >
                 &laquo;
               </NcButton>
               <NcButton
-                type="tertiary"
+                variant="tertiary"
                 :disabled="currentPage === 1"
                 @click="currentPage--"
               >
@@ -360,14 +415,14 @@
               </NcButton>
               <span class="page-indicator">{{ currentPage }} / {{ totalPages }}</span>
               <NcButton
-                type="tertiary"
+                variant="tertiary"
                 :disabled="currentPage === totalPages"
                 @click="currentPage++"
               >
                 &rsaquo;
               </NcButton>
               <NcButton
-                type="tertiary"
+                variant="tertiary"
                 :disabled="currentPage === totalPages"
                 @click="currentPage = totalPages"
               >
@@ -382,6 +437,7 @@
 </template>
 
 <script>
+import { respondentName } from '../utils/respondent.js';
 import { ref, computed, onMounted } from 'vue';
 import {
   NcContent,
@@ -392,7 +448,7 @@ import {
   NcLoadingIcon,
 } from '@nextcloud/vue';
 import { generateUrl } from '@nextcloud/router';
-import { t } from '@/utils/l10n';
+import { t, n } from '@/utils/l10n';
 import axios from '@nextcloud/axios';
 import { showError, showSuccess } from '@nextcloud/dialogs';
 import { generateResponseOdt, generateAllResponsesZip, generateFromTemplate, generateAllFromTemplateZip, downloadFile } from '../utils/odt-export';
@@ -401,6 +457,13 @@ import EditIcon from '../components/icons/EditIcon.vue';
 import DeleteIcon from '../components/icons/DeleteIcon.vue';
 import FileIcon from '../components/icons/FileIcon.vue';
 import DownloadIcon from '../components/icons/DownloadIcon.vue';
+// The ⋯ menu takes Material icons only: NcActionButton gives them, and only them, the width that lines its entries up.
+import CsvIcon from 'vue-material-design-icons/FileDelimitedOutline.vue';
+import ExcelIcon from 'vue-material-design-icons/FileExcelOutline.vue';
+import JsonIcon from 'vue-material-design-icons/CodeJson.vue';
+import OdtIcon from 'vue-material-design-icons/FileDocumentOutline.vue';
+import PdfIcon from 'vue-material-design-icons/FilePdfBox.vue';
+import TemplateIcon from 'vue-material-design-icons/FileCogOutline.vue';
 import PieChart from '../components/charts/PieChart.vue';
 import BarChart from '../components/charts/BarChart.vue';
 import DoughnutChart from '../components/charts/DoughnutChart.vue';
@@ -418,6 +481,12 @@ export default {
     DeleteIcon,
     FileIcon,
     DownloadIcon,
+    CsvIcon,
+    ExcelIcon,
+    JsonIcon,
+    OdtIcon,
+    PdfIcon,
+    TemplateIcon,
     PieChart,
     BarChart,
     DoughnutChart,
@@ -446,6 +515,10 @@ export default {
     const view = ref('summary');
     const summary = ref({ responseCount: 0, questions: [] });
     const responses = ref([]);
+    // Large forms load in pages: the first shows at once, the rest follows behind it.
+    const PAGE = 2000;
+    const loadingMore = ref(false);
+    let allLoaded = Promise.resolve();
     const chartTypes = ref({}); // Store chart type per question
     const showTemplateDialog = ref(false);
     const hasOdtTemplate = ref(false);
@@ -470,6 +543,9 @@ export default {
       return (props.form.questions || []).filter(q => !['section', 'descriptor'].includes(q.type));
     });
 
+    // A form that keeps no PDFs has none to download: the server refuses them too.
+    const keepsPdf = computed(() => !!props.form.settings?.keepResponsePdf);
+
     const getChartType = (questionId) => {
       return chartTypes.value[questionId] || 'bar';
     };
@@ -481,16 +557,35 @@ export default {
     const loadData = async () => {
       loading.value = true;
       try {
-        const response = await axios.get(
-          generateUrl('/apps/formvox/api/form/{fileId}/responses', { fileId: props.fileId })
-        );
+        const url = generateUrl('/apps/formvox/api/form/{fileId}/responses', { fileId: props.fileId });
+        const response = await axios.get(url, { params: { limit: PAGE } });
         summary.value = response.data.summary;
         responses.value = response.data.responses;
+        if (response.data.next) {
+          allLoaded = loadRest(url, response.data.next);
+        }
       } catch (error) {
-        showError(t('Failed to load responses'));
+        showError(t('formvox', 'Failed to load responses'));
         console.error(error);
       } finally {
         loading.value = false;
+      }
+    };
+
+    const loadRest = async (url, next) => {
+      loadingMore.value = true;
+      try {
+        let after = next;
+        while (after) {
+          const { data } = await axios.get(url, { params: { limit: PAGE, after } });
+          responses.value = responses.value.concat(data.responses);
+          after = data.next;
+        }
+      } catch (error) {
+        showError(t('formvox', 'Failed to load responses'));
+        console.error(error);
+      } finally {
+        loadingMore.value = false;
       }
     };
 
@@ -609,6 +704,11 @@ export default {
     // internal ids like "opt3e4c1927".
     const labelledAnswerCounts = (question) => {
       const counts = question.answerCounts || {};
+      // The index counts consent answers under the fixed keys Yes/No (#94).
+      if (question.type === 'consent') {
+        const consentLabels = { Yes: t('formvox', 'Yes'), No: t('formvox', 'No') };
+        return Object.fromEntries(Object.entries(counts).map(([key, count]) => [consentLabels[key] || key, count]));
+      }
       if (!question.options) return counts;
       const out = {};
       for (const [key, count] of Object.entries(counts)) {
@@ -621,9 +721,12 @@ export default {
     const formatAnswer = (answer, question = null) => {
       // Consent: show Yes/No instead of raw boolean (#94)
       if (question && question.type === 'consent') {
-        if (answer === true) return t('Yes');
-        if (answer === false) return t('No');
-        return t('Not answered');
+        // TRANSLATORS: Answer to a consent question, in results and exports
+        if (answer === true) return t('formvox', 'Yes');
+        // TRANSLATORS: Answer to a consent question, in results and exports
+        if (answer === false) return t('formvox', 'No');
+        // TRANSLATORS: Shown for a question without an answer
+        return t('formvox', 'Not answered');
       }
       if (Array.isArray(answer)) {
         // For multiple choice, try to show labels instead of values
@@ -652,7 +755,7 @@ export default {
         const label = findOptionLabel(question.options, answer);
         if (label) return label;
       }
-      return answer || t('Not answered');
+      return answer || t('formvox', 'Not answered');
     };
 
     const truncate = (text, length) => {
@@ -677,13 +780,68 @@ export default {
       window.location.href = generateUrl('/apps/formvox/api/form/{fileId}/export/json', { fileId: props.fileId });
     };
 
+    // The document its confirmation email carried: made once and kept. Fetched here, so a PDF that cannot be made
+    // says so in the app instead of leaving the page for a bare error.
+    const downloadResponsePdf = async (response) => {
+      try {
+        const { data, headers } = await axios.get(
+          generateUrl('/apps/formvox/api/form/{fileId}/responses/{responseId}/pdf', { fileId: props.fileId, responseId: response.id }),
+          { responseType: 'blob' },
+        );
+        downloadFile(data, attachmentName(headers?.['content-disposition'], `${response.id}.pdf`), 'application/pdf');
+      } catch (error) {
+        showError(await refusalText(error, t('formvox', 'The PDF could not be made')));
+        console.error(error);
+      }
+    };
+
+    // The name the server gave the download.
+    const attachmentName = (disposition, fallback) => {
+      const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition || '');
+      if (encoded) {
+        try {
+          return decodeURIComponent(encoded[1]);
+        } catch {
+          // Not what it claims to be: the plain name below.
+        }
+      }
+      const plain = /filename="?([^";]+)"?/i.exec(disposition || '');
+      return plain ? plain[1] : fallback;
+    };
+
+    // What the server said when it refused the request as such (gone, not allowed); a failure of its own gets the
+    // fallback. With a blob asked for, the reason arrives as one too.
+    const refusalText = async (error, fallback) => {
+      const status = error?.response?.status || 0;
+      if (status < 400 || status >= 500) {
+        return fallback;
+      }
+      try {
+        const body = error.response.data;
+        const text = body instanceof Blob ? await body.text() : (typeof body === 'string' ? body : JSON.stringify(body));
+        const reason = JSON.parse(text)?.error;
+        return typeof reason === 'string' && reason ? reason : fallback;
+      } catch {
+        return fallback;
+      }
+    };
+
+    const exportPdfs = () => {
+      if (responses.value.length === 0) {
+        showError(t('formvox', 'No responses to export'));
+        return;
+      }
+      window.location.href = generateUrl('/apps/formvox/api/form/{fileId}/export/pdf', { fileId: props.fileId });
+    };
+
     const downloadAllUploads = () => {
       window.location.href = generateUrl('/apps/formvox/api/form/{fileId}/uploads', { fileId: props.fileId });
     };
 
     const exportAllOdt = async () => {
+      await allLoaded;
       if (responses.value.length === 0) {
-        showError(t('No responses to export'));
+        showError(t('formvox', 'No responses to export'));
         return;
       }
       try {
@@ -697,7 +855,7 @@ export default {
         }
         downloadFile(zipBytes, `${safeName}_responses.zip`, 'application/zip');
       } catch (error) {
-        showError(t('Failed to export ODT'));
+        showError(t('formvox', 'Failed to export ODT'));
         console.error(error);
       }
     };
@@ -715,7 +873,7 @@ export default {
         const safeName = (props.form.title || 'form').replace(/[^a-zA-Z0-9_-]/g, '_');
         downloadFile(bytes, `${safeName}_${date}_${response.id.substring(0, 8)}.odt`);
       } catch (error) {
-        showError(t('Failed to export ODT'));
+        showError(t('formvox', 'Failed to export ODT'));
         console.error(error);
       }
     };
@@ -744,8 +902,9 @@ export default {
     };
 
     const exportAllFromTemplate = async () => {
+      await allLoaded;
       if (responses.value.length === 0) {
-        showError(t('No responses to export'));
+        showError(t('formvox', 'No responses to export'));
         return;
       }
       try {
@@ -754,13 +913,13 @@ export default {
         const safeName = (props.form.title || 'form').replace(/[^a-zA-Z0-9_-]/g, '_');
         downloadFile(zipBytes, `${safeName}_template_responses.zip`, 'application/zip');
       } catch (error) {
-        showError(t('Failed to export ODT from template'));
+        showError(t('formvox', 'Failed to export ODT from template'));
         console.error(error);
       }
     };
 
     const deleteResponse = async (responseId) => {
-      if (!confirm(t('Are you sure you want to delete this response?'))) {
+      if (!confirm(t('formvox', 'Are you sure you want to delete this response?'))) {
         return;
       }
 
@@ -773,9 +932,9 @@ export default {
         );
         responses.value = responses.value.filter(r => r.id !== responseId);
         summary.value.responseCount--;
-        showSuccess(t('Response deleted'));
+        showSuccess(t('formvox', 'Response deleted'));
       } catch (error) {
-        showError(t('Failed to delete response'));
+        showError(t('formvox', 'Failed to delete response'));
         console.error(error);
       }
     };
@@ -786,10 +945,12 @@ export default {
     });
 
     return {
+      respondentName,
       loading,
       view,
       summary,
       responses,
+      loadingMore,
       chartTypes,
       // Pagination
       currentPage,
@@ -831,8 +992,12 @@ export default {
       hasOdtTemplate,
       onTemplateChanged,
       downloadAllUploads,
+      downloadResponsePdf,
+      exportPdfs,
+      keepsPdf,
       deleteResponse,
       t,
+      n,
     };
   },
 };

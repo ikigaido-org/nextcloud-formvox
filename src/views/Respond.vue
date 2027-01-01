@@ -1,8 +1,8 @@
 <template>
   <div class="respond-container">
     <!-- Skip link -->
-    <a v-if="!submitted && !isLimitReached" href="#formvox-form-content" class="sr-only sr-only-focusable">
-      {{ t('Skip to form questions') }}
+    <a v-if="!submitted && !isLimitReached && !answeredBefore" href="#formvox-form-content" class="sr-only sr-only-focusable">
+      {{ t('formvox', 'Skip to form questions') }}
     </a>
 
     <!-- Header Zone -->
@@ -11,14 +11,14 @@
         v-for="block in headerBlocks"
         :key="block.id"
         :block="block"
-        :global-styles="globalStyles"
+        :global-styles="blockStyles"
       />
     </div>
 
     <!-- Response Limit Reached -->
     <div v-if="isLimitReached" class="limit-reached-zone" role="alert">
       <div class="limit-message">
-        {{ form.settings?.limit_message || t('This form is no longer accepting responses.') }}
+        {{ form.settings?.limit_message || t('formvox', 'This form is no longer accepting responses.') }}
       </div>
     </div>
 
@@ -36,20 +36,31 @@
           v-for="block in thankYouBlocks"
           :key="block.id"
           :block="block"
-          :global-styles="globalStyles"
+          :global-styles="blockStyles"
         />
       </template>
       <template v-else>
         <CheckIcon :size="64" fill-color="var(--formvox-accent)" />
-        <h2>{{ t('Thank you!') }}</h2>
-        <p>{{ t('Your response has been recorded.') }}</p>
+        <h2>{{ t('formvox', 'Thank you!') }}</h2>
+        <p>{{ t('formvox', 'Your response has been recorded.') }}</p>
       </template>
 
       <div v-if="score" class="score-display">
-        <h3>{{ t('Your score') }}</h3>
+        <!-- TRANSLATORS: Heading of the quiz score after submitting -->
+        <h3>{{ t('formvox', 'Your score') }}</h3>
         <div class="score-value">{{ score.total }} / {{ score.max }}</div>
-        <div class="score-percentage" :style="{ color: globalStyles.primaryColor }">{{ score.percentage }}%</div>
+        <div class="score-percentage">{{ score.percentage }}%</div>
       </div>
+    </div>
+
+    <!-- Answered before in this browser: a reminder, the form is one click away -->
+    <div v-else-if="answeredBefore" class="answered-zone" role="status">
+      <!-- TRANSLATORS: Shown instead of the form when this browser sent an answer to it before; the form needs no login -->
+      <h2 id="formvox-answered-notice">{{ t('formvox', 'You have already filled in this form in this browser.') }}</h2>
+      <NcButton ref="answerAgainRef" variant="primary" aria-describedby="formvox-answered-notice" @click="answerAgain">
+        <!-- TRANSLATORS: Verb: button that shows the form again, to send another answer -->
+        {{ t('formvox', 'Send another answer') }}
+      </NcButton>
     </div>
 
     <!-- Form -->
@@ -57,18 +68,21 @@
       <!-- Draft restored banner -->
       <div v-if="draftRestored" class="draft-banner">
         <div class="draft-banner-content">
-          <span class="draft-banner-title">{{ t('Welcome back!') }}</span>
-          <span class="draft-banner-text">{{ t('We saved your progress. You can continue where you left off.') }}</span>
+          <!-- TRANSLATORS: Heading when a respondent returns to a form they started -->
+          <span class="draft-banner-title">{{ t('formvox', 'Welcome back!') }}</span>
+          <span class="draft-banner-text">{{ t('formvox', 'We saved your progress. You can continue where you left off.') }}</span>
         </div>
         <div class="draft-banner-actions">
-          <button type="button" class="draft-continue" @click="draftRestored = false">{{ t('Continue') }}</button>
-          <button type="button" class="draft-dismiss" @click="clearDraft">{{ t('Start over') }}</button>
+          <!-- TRANSLATORS: Verb: button to continue with the saved answers -->
+          <button type="button" class="draft-continue" @click="draftRestored = false">{{ t('formvox', 'Continue') }}</button>
+          <!-- TRANSLATORS: Verb: button to throw away the saved answers -->
+          <button type="button" class="draft-dismiss" @click="clearDraft">{{ t('formvox', 'Start over') }}</button>
         </div>
       </div>
 
       <div class="form-header">
-        <h1>{{ form.title }}</h1>
-        <div v-if="form.description" class="form-description" :class="`align-${form.descriptionAlign || 'left'}`" v-html="renderMarkdown(form.description)" />
+        <h1 ref="formTitleRef" tabindex="-1">{{ form.title }}</h1>
+        <div v-if="form.description" class="form-description fv-markdown" :class="`align-${form.descriptionAlign || 'left'}`" v-html="renderMarkdown(form.description)" />
       </div>
 
       <div
@@ -77,7 +91,8 @@
         role="status"
         aria-live="polite"
       >
-        {{ t('Page {current} of {total}', { current: currentPageIndex + 1, total: pages.length }) }}
+        <!-- TRANSLATORS: {current} is the page number, {total} the number of pages -->
+        {{ t('formvox', 'Page {current} of {total}', { current: currentPageIndex + 1, total: pages.length }) }}
       </div>
 
       <div id="formvox-form-content" class="questions">
@@ -85,7 +100,7 @@
           <!-- Section group -->
           <fieldset v-if="item.type === 'section'" class="form-section">
             <legend v-if="item.section.question" class="section-title">{{ item.section.question }}</legend>
-            <div v-if="item.section.description" class="section-description" v-html="renderMarkdown(item.section.description)" />
+            <div v-if="item.section.description?.trim()" class="section-description fv-markdown" v-html="renderMarkdown(item.section.description)" />
             <div
               v-for="question in item.questions"
               :key="question.id"
@@ -133,13 +148,16 @@
         </template>
       </div>
 
+      <p v-if="submitNote && !hasNextPage" class="submit-note">{{ submitNote }}</p>
+
       <div class="form-actions">
         <NcButton
           v-if="hasPreviousPage"
           type="button"
           @click="previousPage"
         >
-          {{ t('Previous') }}
+          <!-- TRANSLATORS: Button to the previous page -->
+          {{ t('formvox', 'Previous') }}
         </NcButton>
 
         <NcButton
@@ -148,7 +166,7 @@
           variant="primary"
           @click="nextPage"
         >
-          {{ t('Next') }}
+          {{ t('formvox', 'Next') }}
         </NcButton>
 
         <NcButton
@@ -157,13 +175,22 @@
           variant="primary"
           :disabled="submitting || isPreview"
         >
-          {{ uploadProgress || (submitting ? t('Submitting …') : t('Submit')) }}
+          <!-- TRANSLATORS: Button text while the answers are sent -->
+          {{ uploadProgress || (submitting ? t('formvox', 'Submitting …') : t('formvox', 'Submit')) }}
         </NcButton>
+      </div>
+
+      <!-- Busy for a while: the browser keeps trying, so the page must stay open. The live region is always there,
+           so a screen reader reads the text when it appears. -->
+      <div aria-live="polite">
+        <p v-if="busy" class="busy-message">
+          {{ t('formvox', 'It is busy right now, please keep this page open') }}
+        </p>
       </div>
 
       <!-- Submission status for screen readers -->
       <div class="sr-only" aria-live="polite" role="status">
-        <span v-if="submitting">{{ t('Submitting your response …') }}</span>
+        <span v-if="submitting">{{ t('formvox', 'Submitting your response …') }}</span>
         <span v-if="uploadProgress">{{ uploadProgress }}</span>
       </div>
 
@@ -180,7 +207,7 @@
         v-for="block in footerBlocks"
         :key="block.id"
         :block="block"
-        :global-styles="globalStyles"
+        :global-styles="blockStyles"
       />
     </div>
   </div>
@@ -191,8 +218,12 @@ import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount, watch } 
 import { NcButton } from '@nextcloud/vue';
 import MarkdownIt from 'markdown-it';
 import DOMPurify from 'dompurify';
+import '@/styles/markdown.scss';
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true });
+
+/** Within the day the server keeps an unsubmitted fill's files (UploadCleanupJob), with an hour to spare. */
+const UPLOADS_KEPT_MS = 23 * 60 * 60 * 1000;
 
 // Open all links in a new tab so respondents don't lose their in-progress
 // form when clicking a description link (#87). rel=noopener+noreferrer
@@ -214,8 +245,14 @@ import { generateUrl } from '@nextcloud/router';
 import axios from '@nextcloud/axios';
 import { solveChallengeWorkers } from 'altcha-lib';
 import { t } from '@/utils/l10n';
+import { BUSY_NOTICE_MS, RETRY_WINDOW_MS, isTransient, newFillId, withRetry, withoutProof } from '@/utils/retry';
+import { browserTimeZone } from '@/utils/timeZone';
+import { analyse, confirmsToAccount, nextPageIndex } from '@/utils/formLogic';
+import { addressQuestion, isRequired, prefilledAddressQuestion } from '@/utils/respondentEmail';
+import { getCanonicalLocale } from '@nextcloud/l10n';
 import { useTts } from '../composables/useTts';
-import { readableForeground, pageBackground } from '@/utils/contrast';
+import { blockStyles as blockStylesFor, brandingTokens as tokensFor } from '@/utils/contrast';
+import { readThemeColours } from '@/utils/themeColours';
 import QuestionRenderer from '../components/QuestionRenderer.vue';
 import BlockRenderer from '../components/pagebuilder/BlockRenderer.vue';
 import CheckIcon from '../components/icons/CheckIcon.vue';
@@ -245,6 +282,22 @@ export default {
       type: Object,
       default: () => ({}),
     },
+    // A signed-in respondent of a form that records who answered and sends confirmations ({ hasEmail, email }); null
+    // otherwise. The account's address comes only with a question of the form's own marked as their e-mail.
+    respondent: {
+      type: Object,
+      default: null,
+    },
+    // A signed-in visitor's account, hashed by the server; empty for a visitor who is not signed in.
+    draftOwner: {
+      type: String,
+      default: '',
+    },
+    // Proof that the link password was given; empty on a form without one.
+    passwordToken: {
+      type: String,
+      default: '',
+    },
     isPreview: {
       type: Boolean,
       default: false,
@@ -255,6 +308,15 @@ export default {
     const answers = reactive({});
     const pendingFiles = reactive({});  // questionId -> File[]
     const tempResponseId = ref(null);   // Shared ID for all file uploads in this response
+    // One id per fill, kept with the draft: a retry of a submission the server stored is answered as stored (7a, 3a-5).
+    const submissionId = ref(newFillId());
+    // The pass from the first upload, for the other files of this response.
+    const uploadGrant = ref(null);
+    // Files already uploaded, so a second try of the submission does not upload them again.
+    let uploaded = new WeakMap();
+    // When this fill's first file went up: the server clears a fill nobody submitted a day later.
+    let uploadsStartedAt = 0;
+    const busy = ref(false);
     const submitted = ref(false);
     const submitting = ref(false);
     const uploadProgress = ref('');
@@ -277,15 +339,23 @@ export default {
 
     // Named per type so the message says what the field expects.
     const invalidEntryMessage = (type) => {
-      if (type === 'number') return t('Enter a number');
-      if (type === 'time') return t('Enter a valid time');
-      if (type === 'date' || type === 'datetime') return t('Enter a valid date');
-      return t('This entry is not valid');
+      if (type === 'number') return t('formvox', 'Enter a number');
+      if (type === 'time') return t('formvox', 'Enter a valid time');
+      if (type === 'date' || type === 'datetime') return t('formvox', 'Enter a valid date');
+      return t('formvox', 'This entry is not valid');
     };
     const thankYouRef = ref(null);
 
     // Draft autosave
-    const draftKey = `formvox-draft-${props.fileId}-${props.token}`;
+    // A date bound ("2026-10-09" or an ISO date-time) in the visitor's locale,
+    // built from its parts so the day does not shift with the time zone.
+    const formatDateBound = (value) => {
+      const [y, m, d] = String(value).split('T')[0].split('-').map(Number);
+      return new Date(y, m - 1, d).toLocaleDateString(getCanonicalLocale(), { dateStyle: 'medium' });
+    };
+
+    // One draft per person in a shared browser: a signed-in visitor's own, and one for whoever is not signed in.
+    const draftKey = `formvox-draft-${props.fileId}-${props.token}-${props.draftOwner || 'anon'}`;
     const draftRestored = ref(false);
     let draftSaveTimeout = null;
 
@@ -321,67 +391,68 @@ export default {
     //
     // Anything not configured is left unset, so the token keeps its default —
     // which is the instance's own theme.
-    // The branding tokens FormVox overrides. Computed from the branding config;
-    // an empty string means "leave the theme default in place" for that token.
-    const brandingTokens = computed(() => {
-      const tokens = {};
-      const { primaryColor, backgroundColor } = globalStyles.value;
-
-      if (primaryColor) {
-        tokens['--formvox-accent'] = primaryColor;
-        tokens['--formvox-accent-hover'] = primaryColor;
-        const onAccent = readableForeground(primaryColor);
-        if (onAccent) {
-          tokens['--formvox-accent-text'] = onAccent;
-        }
-      }
-
-      if (backgroundColor) {
-        tokens['--formvox-bg-primary'] = backgroundColor;
-        // The author picks a background but no text colour, so derive one.
-        // Without this a light background keeps the theme's foreground, which
-        // in dark mode is light grey on a light card.
-        const onBackground = readableForeground(backgroundColor);
-        if (onBackground) {
-          tokens['--formvox-text-primary'] = onBackground;
-        }
-        // The page behind the cards must follow the chosen background too,
-        // otherwise the cards float on the untouched Nextcloud theme colour
-        // (#142). It is a slightly shifted shade so the cards still stand out.
-        const page = pageBackground(backgroundColor);
-        if (page) {
-          tokens['--formvox-page-bg'] = page;
-        }
-      }
-
-      return tokens;
-    });
-
-    // Apply the branding tokens to the document root, not to the form container.
-    // #body-public — the page background element (see respond.php) — is an
-    // ANCESTOR of this component, and CSS custom properties inherit downward, so
-    // setting them on the container never reaches the page background (#142).
-    // :root sits above #body-public, so every element inherits them.
-    const appliedBrandingTokens = [];
-    const applyBrandingTokens = () => {
-      const root = document.documentElement;
-      // Clear anything we set on a previous run so a removed colour reverts.
-      while (appliedBrandingTokens.length) {
-        root.style.removeProperty(appliedBrandingTokens.pop());
-      }
-      for (const [name, value] of Object.entries(brandingTokens.value)) {
-        root.style.setProperty(name, value);
-        appliedBrandingTokens.push(name);
-      }
+    // High contrast is the visitor's own setting, so it drops branding; a chosen light or dark theme beats the OS, as in Nextcloud.
+    const contrastQuery = typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-contrast: more)')
+      : null;
+    const prefersHighContrast = () => {
+      const themes = (document.body.dataset.themes || '').split(',');
+      if (themes.some((theme) => theme.includes('highcontrast'))) return true;
+      if (themes.some((theme) => theme === 'light' || theme === 'dark')) return false;
+      return contrastQuery?.matches === true;
+    };
+    const highContrast = ref(prefersHighContrast());
+    const onContrastChange = () => {
+      highContrast.value = prefersHighContrast();
     };
 
-    onMounted(applyBrandingTokens);
+    // The theme's own colours, read on mount and again when the OS scheme flips, which the default theme follows.
+    const theme = ref({ accent: null, text: null, surfaces: [], page: null });
+    const readTheme = () => {
+      theme.value = readThemeColours();
+    };
+    const schemeQuery = typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: dark)')
+      : null;
+
+    // The branding tokens FormVox overrides, the same ones the preview and the password page draw; none under high contrast.
+    const brandingTokens = computed(() => (highContrast.value ? {} : tokensFor(globalStyles.value, theme.value)));
+
+    // With a full palette public.css also points the Nextcloud colours inside the form at it, for the components.
+    const brandedPalette = computed(() => '--formvox-text-primary' in brandingTokens.value);
+
+    // Blocks take the branding's strict colours, none under high contrast, and check their own against the page.
+    const blockStyles = computed(() => blockStylesFor(globalStyles.value, brandingTokens.value, theme.value, highContrast.value));
+
+    // On body: it is #body-public, the page behind this component, and where Nextcloud applies a chosen theme; inline wins.
+    const appliedBrandingTokens = [];
+    const clearBrandingTokens = () => {
+      while (appliedBrandingTokens.length) {
+        document.body.style.removeProperty(appliedBrandingTokens.pop());
+      }
+      document.body.classList.remove('formvox-branded');
+    };
+    const applyBrandingTokens = () => {
+      // Clear anything we set on a previous run so a removed colour reverts.
+      clearBrandingTokens();
+      for (const [name, value] of Object.entries(brandingTokens.value)) {
+        document.body.style.setProperty(name, value);
+        appliedBrandingTokens.push(name);
+      }
+      document.body.classList.toggle('formvox-branded', brandedPalette.value);
+    };
+
+    onMounted(() => {
+      readTheme();
+      applyBrandingTokens();
+      contrastQuery?.addEventListener?.('change', onContrastChange);
+      schemeQuery?.addEventListener?.('change', readTheme);
+    });
     watch(brandingTokens, applyBrandingTokens);
     onBeforeUnmount(() => {
-      const root = document.documentElement;
-      while (appliedBrandingTokens.length) {
-        root.style.removeProperty(appliedBrandingTokens.pop());
-      }
+      contrastQuery?.removeEventListener?.('change', onContrastChange);
+      schemeQuery?.removeEventListener?.('change', readTheme);
+      clearBrandingTokens();
     });
 
     // Initialize answers
@@ -406,6 +477,15 @@ export default {
         answers[q.id] = '';
       }
     });
+
+    // Where the form records who answered, the account's address in its own e-mail question; a draft's answer wins.
+    const ownEmail = prefilledAddressQuestion(props.form);
+    const prefillOwnEmail = () => {
+      if (ownEmail && typeof props.respondent?.email === 'string' && props.respondent.email !== '' && answers[ownEmail.id] === '') {
+        answers[ownEmail.id] = props.respondent.email;
+      }
+    };
+    prefillOwnEmail();
 
     // Restore draft from localStorage
     const restoreDraft = () => {
@@ -445,23 +525,31 @@ export default {
         if (typeof draft.currentPageIndex === 'number') {
           currentPageIndex.value = draft.currentPageIndex;
         }
+        // The same fill: if its submission was stored before the page closed, sending it again stores nothing twice.
+        if (typeof draft.submissionId === 'string') {
+          submissionId.value = draft.submissionId;
+        }
         draftRestored.value = true;
       } catch (e) {
         localStorage.removeItem(draftKey);
       }
     };
 
+    const writeDraft = () => {
+      draftSaveTimeout = null;
+      try {
+        localStorage.setItem(draftKey, JSON.stringify({
+          answers: JSON.parse(JSON.stringify(answers)),
+          currentPageIndex: currentPageIndex.value,
+          submissionId: submissionId.value,
+          savedAt: new Date().toISOString(),
+        }));
+      } catch (e) { /* localStorage full - ignore */ }
+    };
+
     const saveDraft = () => {
       if (draftSaveTimeout) clearTimeout(draftSaveTimeout);
-      draftSaveTimeout = setTimeout(() => {
-        try {
-          localStorage.setItem(draftKey, JSON.stringify({
-            answers: JSON.parse(JSON.stringify(answers)),
-            currentPageIndex: currentPageIndex.value,
-            savedAt: new Date().toISOString(),
-          }));
-        } catch (e) { /* localStorage full - ignore */ }
-      }, 1000);
+      draftSaveTimeout = setTimeout(writeDraft, 1000);
     };
 
     const clearDraft = () => {
@@ -483,8 +571,43 @@ export default {
           answers[q.id] = '';
         }
       });
+      prefillOwnEmail();
       currentPageIndex.value = 0;
     };
+
+    // Without login only this browser remembers an answer, as the server keeps nothing of it: the day, never sent (#176).
+    const answeredKey = `formvox-answered-${props.fileId}`;
+    const remindsInBrowser = !props.isPreview && props.fileId > 0 && props.form.settings?.anonymous !== false
+      && !props.form.settings?.allow_multiple && !props.form.settings?.require_login && !props.form.settings?.restricted;
+    const answeredBefore = ref(false);
+    const answerAgainRef = ref(null);
+    const formTitleRef = ref(null);
+    if (remindsInBrowser) {
+      try {
+        answeredBefore.value = localStorage.getItem(answeredKey) !== null;
+      } catch (e) { /* storage blocked - the form shows */ }
+    }
+    const rememberAnswered = () => {
+      if (!remindsInBrowser) return;
+      try {
+        localStorage.setItem(answeredKey, new Date().toISOString().slice(0, 10));
+      } catch (e) { /* storage blocked or full - nothing to remember */ }
+    };
+    const answerAgain = () => {
+      answeredBefore.value = false;
+      // The form replaces the button: its title takes the focus, so keyboard and screen reader start at the top.
+      nextTick(() => formTitleRef.value?.focus());
+    };
+    onMounted(() => {
+      if (answeredBefore.value) {
+        answerAgainRef.value?.$el?.focus();
+      }
+    });
+
+    // A draft saved under the link alone could be anyone's, so nobody gets it back.
+    try {
+      localStorage.removeItem(`formvox-draft-${props.fileId}-${props.token}`);
+    } catch (e) { /* storage blocked - nothing to remove */ }
 
     // Restore draft on load
     restoreDraft();
@@ -530,12 +653,8 @@ export default {
       for (const question of questions) {
         // Skip non-answerable UI items (section headers, info blocks)
         if (question.type === 'section' || question.type === 'descriptor') continue;
-        // Skip questions in hidden sections
-        if (question.sectionId && hiddenSectionIds.value.has(question.sectionId)) continue;
-        // Skip questions hidden by showIf conditions
-        if (question.showIf && !evaluateCondition(question.showIf, answers)) {
-          continue;
-        }
+        // Hidden by a condition or on a page the routing skips
+        if (logic.value.hidden.has(String(question.id))) continue;
         visibleCount++;
 
         const answer = answers[question.id];
@@ -582,40 +701,60 @@ export default {
     };
 
     // Layout zones from branding (with injected progress)
-    const headerBlocks = computed(() => injectProgress(props.branding?.layout?.header || []));
-    const footerBlocks = computed(() => injectProgress(props.branding?.layout?.footer || []));
-    const thankYouBlocks = computed(() => props.branding?.layout?.thankYou || []);
-
-    // Build a set of hidden section IDs (sections whose showIf evaluates to false)
-    const hiddenSectionIds = computed(() => {
-      const hidden = new Set();
-      (props.form.questions || []).forEach(q => {
-        if (q.type === 'section' && q.showIf && !evaluateCondition(q.showIf, answers)) {
-          hidden.add(q.id);
-        }
-      });
-      return hidden;
+    // The form's own images are only served with its link's token (qual#87).
+    const withLinkToken = (blocks) => blocks.map((block) => {
+      const url = block?.settings?.imageUrl;
+      if (typeof url !== 'string' || !props.token || !url.includes(`/branding/${props.fileId}/image/`)) {
+        return block;
+      }
+      const imageUrl = url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(props.token);
+      return { ...block, settings: { ...block.settings, imageUrl } };
     });
+
+    const headerBlocks = computed(() => injectProgress(withLinkToken(props.branding?.layout?.header || [])));
+    const footerBlocks = computed(() => injectProgress(withLinkToken(props.branding?.layout?.footer || [])));
+    const thankYouBlocks = computed(() => withLinkToken(props.branding?.layout?.thankYou || []));
+
+    // Only a form that records who answered sends to the account; an anonymous one never does, signed in or not.
+    const accountAddress = computed(() => confirmsToAccount(props.form) && !!props.respondent?.hasEmail);
+
+    // What a respondent sees, worked out exactly as the server does (utils/formLogic, FormLogic.php).
+    const logic = computed(() => analyse(props.form, answers));
+
+    // Said once, above Submit: to the address in the form's e-mail question where they are asked it, else to the account's.
+    const submitNote = computed(() => {
+      if (!props.form.settings?.sendConfirmationEmail) return '';
+      const field = addressQuestion(props.form);
+      if (field && !logic.value.hidden.has(String(field.id))) {
+        // Left empty it goes nowhere, unless the server falls back to the account (ConfirmationMail::target).
+        if (!isRequired(props.form, field) && !accountAddress.value) {
+          // TRANSLATORS: Above the Submit button; the respondent may leave the email question empty and then gets no confirmation
+          return t('formvox', 'A confirmation will be sent to the email address you enter. Leave it empty if you don\'t want one.');
+        }
+        // TRANSLATORS: Above the Submit button; the respondent types their email address in the form
+        return t('formvox', 'A confirmation will be sent to the email address you enter.');
+      }
+      // TRANSLATORS: Above the Submit button; the respondent is signed in and their account has an email address
+      return accountAddress.value ? t('formvox', 'A confirmation will be sent to the email address of your account.') : '';
+    });
+
+    // Required as the server checks it (RespondentEmailField::isRequired): on an anonymous form nobody has to give the generated address.
+    const askedQuestions = computed(() => (props.form.questions || []).map(q => (q?.required && !isRequired(props.form, q) ? { ...q, required: false } : q)));
 
     // Visible questions based on current page and showIf conditions
     // Uses pageQuestionIds order (not form.questions order) to respect editor reordering
     const visibleQuestions = computed(() => {
       const pageQuestionIds = currentPage.value?.questions || [];
       const questionsMap = {};
-      (props.form.questions || []).forEach(q => { questionsMap[q.id] = q; });
+      askedQuestions.value.forEach(q => { questionsMap[q.id] = q; });
       return pageQuestionIds
         .map(id => questionsMap[id])
         .filter(q => {
           if (!q) return false;
           // Skip section items themselves (they are rendered as wrappers)
           if (q.type === 'section') return false;
-          // Hide questions in a hidden section
-          if (q.sectionId && hiddenSectionIds.value.has(q.sectionId)) return false;
-          // Individual showIf
-          if (q.showIf) {
-            return evaluateCondition(q.showIf, answers);
-          }
-          return true;
+          // Hidden by its own condition or its section's; the page itself is the one being shown.
+          return !logic.value.hiddenByCondition.has(String(q.id));
         });
     });
 
@@ -660,89 +799,6 @@ export default {
       }
       return items;
     });
-
-    // For choice/multiple/dropdown questions the answer is stored as the
-    // option *value* (typically an internal id like "optdca45095") while
-    // historically the page-routing editor and showIf editor saved the
-    // option *label* (e.g. "Ja"). Accept either form so existing forms
-    // with label-based rules keep working alongside new value-based ones (#99).
-    const normaliseChoiceCompare = (questionId, compareValue) => {
-      const question = (props.form.questions || []).find(q => q.id === questionId);
-      if (!question || !['choice', 'multiple', 'dropdown'].includes(question.type)) {
-        return [compareValue];
-      }
-      const opts = question.options || [];
-      const matched = opts.find(o => o.label === compareValue || (o.value || o.id) === compareValue);
-      if (!matched) return [compareValue];
-      const result = [];
-      const v = matched.value || matched.id;
-      if (v !== undefined && v !== null) result.push(v);
-      if (matched.label !== undefined && matched.label !== null && matched.label !== v) result.push(matched.label);
-      return result;
-    };
-
-    const evaluateCondition = (condition, answers) => {
-      // Combined conditions
-      if (condition.operator === 'and' || condition.operator === 'or') {
-        const results = condition.conditions.map(c => evaluateCondition(c, answers));
-        return condition.operator === 'and'
-          ? results.every(Boolean)
-          : results.some(Boolean);
-      }
-
-      // Simple condition
-      const answer = answers[condition.questionId];
-      const value = condition.value;
-      const isArrayAnswer = Array.isArray(answer);
-      // For choice/multiple/dropdown: accept rule value matching by either
-      // option.value or option.label.
-      const candidates = normaliseChoiceCompare(condition.questionId, value);
-
-      switch (condition.operator) {
-        case 'equals':
-          // For multiple-choice (array answer), match if the array contains any candidate
-          return isArrayAnswer
-            ? candidates.some(c => answer.includes(c))
-            : candidates.includes(answer);
-        case 'notEquals':
-          return isArrayAnswer
-            ? !candidates.some(c => answer.includes(c))
-            : !candidates.includes(answer);
-        case 'contains':
-          if (isArrayAnswer) return candidates.some(c => answer.includes(c));
-          return typeof answer === 'string' && candidates.some(c => answer.includes(c));
-        case 'notContains':
-          if (isArrayAnswer) return !candidates.some(c => answer.includes(c));
-          return typeof answer !== 'string' || !candidates.some(c => answer.includes(c));
-        case 'isEmpty':
-          return !answer || answer === '' || (isArrayAnswer && answer.length === 0);
-        case 'isNotEmpty':
-          return answer && answer !== '' && (!isArrayAnswer || answer.length > 0);
-        case 'greaterThan':
-        case 'lessThan': {
-          // Date strings (YYYY-MM-DD or YYYY-MM-DDTHH:MM) compare correctly as strings
-          const aRaw = isArrayAnswer ? answer[0] : answer;
-          const isDate = /^\d{4}-\d{2}-\d{2}/.test(aRaw) && /^\d{4}-\d{2}-\d{2}/.test(value);
-          const a = isDate ? aRaw : Number(aRaw);
-          const b = isDate ? value : Number(value);
-          return condition.operator === 'greaterThan' ? a > b : a < b;
-        }
-        case 'in':
-          // value is an array of allowed options. For array answers, true if any answer is in the allowed list.
-          if (!Array.isArray(value)) return false;
-          if (isArrayAnswer) return answer.some(a => value.includes(a));
-          return value.includes(answer);
-        case 'notIn':
-          if (!Array.isArray(value)) return true;
-          if (isArrayAnswer) return !answer.some(a => value.includes(a));
-          return !value.includes(answer);
-        default:
-          // Unknown / unset operator → don't match. Returning true used to
-          // silently fire page-routing rules and showIf jumps when a rule
-          // was half-configured (#99).
-          return false;
-      }
-    };
 
     const updateAnswer = (questionId, value) => {
       answers[questionId] = value;
@@ -856,7 +912,7 @@ export default {
             // nothing was entered — say so rather than "required".
             validationErrors[question.id] = badInputIds[question.id]
               ? invalidEntryMessage(question.type)
-              : t('This question is required');
+              : t('formvox', 'This question is required');
           }
 
           // Matrix: require ALL rows to be answered
@@ -865,7 +921,7 @@ export default {
             const unansweredRows = question.rows.filter(row => !matrixAnswer[row.id]);
             if (unansweredRows.length > 0) {
               if (!firstErrorQuestionId) firstErrorQuestionId = question.id;
-              validationErrors[question.id] = t('Please answer all rows in this question');
+              validationErrors[question.id] = t('formvox', 'Please answer all rows in this question');
             }
           }
 
@@ -876,7 +932,7 @@ export default {
             );
             if (!hasContent) {
               if (!firstErrorQuestionId) firstErrorQuestionId = question.id;
-              validationErrors[question.id] = t('Please fill in at least one row');
+              validationErrors[question.id] = t('formvox', 'Please fill in at least one row');
             }
           }
         }
@@ -888,7 +944,8 @@ export default {
             if (!regex.test(String(answer))) {
               if (!firstErrorQuestionId) firstErrorQuestionId = question.id;
               validationErrors[question.id] = question.validation.errorMessage
-                || t('"{question}" does not match the required format', { question: question.question });
+                // TRANSLATORS: {question} is the question text
+                || t('formvox', '"{question}" does not match the required format', { question: question.question });
             }
           } catch (e) {
             // Invalid regex - skip validation
@@ -899,25 +956,29 @@ export default {
         if (['date', 'datetime'].includes(question.type) && answer && answer !== '') {
           if (question.dateMin && answer < question.dateMin) {
             if (!firstErrorQuestionId) firstErrorQuestionId = question.id;
-            validationErrors[question.id] = t('Date must be on or after {min}', { min: question.dateMin.split('T')[0] });
+            // TRANSLATORS: {min} is a date
+            validationErrors[question.id] = t('formvox', 'Date must be on or after {min}', { min: formatDateBound(question.dateMin) });
           } else if (question.dateMax && answer > question.dateMax) {
             if (!firstErrorQuestionId) firstErrorQuestionId = question.id;
-            validationErrors[question.id] = t('Date must be on or before {max}', { max: question.dateMax.split('T')[0] });
+            // TRANSLATORS: {max} is a date
+            validationErrors[question.id] = t('formvox', 'Date must be on or before {max}', { max: formatDateBound(question.dateMax) });
           }
         }
         if (question.type === 'time' && answer && answer !== '') {
           if (question.timeMin && answer < question.timeMin) {
             if (!firstErrorQuestionId) firstErrorQuestionId = question.id;
-            validationErrors[question.id] = t('Time must be at or after {min}', { min: question.timeMin });
+            // TRANSLATORS: {min} is a time such as 09:00
+            validationErrors[question.id] = t('formvox', 'Time must be at or after {min}', { min: question.timeMin });
           } else if (question.timeMax && answer > question.timeMax) {
             if (!firstErrorQuestionId) firstErrorQuestionId = question.id;
-            validationErrors[question.id] = t('Time must be at or before {max}', { max: question.timeMax });
+            // TRANSLATORS: {max} is a time such as 17:00
+            validationErrors[question.id] = t('formvox', 'Time must be at or before {max}', { max: question.timeMax });
           }
         }
       }
 
       if (firstErrorQuestionId) {
-        error.value = t('Please answer all required questions');
+        error.value = t('formvox', 'Please answer all required questions');
         // Focus the first question with an error
         nextTick(() => {
           const el = document.getElementById(`question-${firstErrorQuestionId}`);
@@ -936,32 +997,6 @@ export default {
       return true;
     };
 
-    // Evaluate page routing rules for current page
-    const evaluatePageRouting = () => {
-      const page = currentPage.value;
-      if (!page?.routing || !Array.isArray(page.routing) || page.routing.length === 0) {
-        return null;
-      }
-      for (const rule of page.routing) {
-        // Skip malformed routing rules — half-configured rules in the
-        // editor could otherwise match by accident (evaluateCondition's
-        // default branch used to return true) and silently skip pages
-        // the user expected to see (#99).
-        if (!rule || !rule.operator || !rule.questionId || !rule.targetPageId) {
-          continue;
-        }
-        const condition = {
-          questionId: rule.questionId,
-          operator: rule.operator,
-          value: rule.value,
-        };
-        if (evaluateCondition(condition, answers)) {
-          return rule.targetPageId;
-        }
-      }
-      return null;
-    };
-
     const previousPage = () => {
       if (pageHistory.value.length > 0) {
         ttsStop();
@@ -978,28 +1013,66 @@ export default {
 
     const nextPage = () => {
       if (!validateCurrentPage()) return;
+      // Routing as the server walks the pages, so it agrees on which were skipped.
+      const target = nextPageIndex(props.form, currentPageIndex.value, answers);
+      if (target >= pages.value.length) return;
       ttsStop();
 
       // Push current page to history for back-navigation
       pageHistory.value.push(currentPageIndex.value);
+      currentPageIndex.value = target;
+      saveDraft();
+      focusFirstQuestion();
+    };
 
-      // Check routing rules
-      const targetPageId = evaluatePageRouting();
-      if (targetPageId) {
-        const targetIndex = pages.value.findIndex(p => p.id === targetPageId);
-        if (targetIndex !== -1) {
-          currentPageIndex.value = targetIndex;
-          saveDraft();
-          focusFirstQuestion();
-          return;
+    // A header, not the cookie: a frame on another site sends no cookie (#178).
+    const passwordHeaders = props.passwordToken ? { 'X-FormVox-Password-Token': props.passwordToken } : {};
+
+    /**
+     * One file to the server. The first file of a response pays the anti-spam challenge and gets a pass that carries
+     * the others; a pass that ran out is replaced by a new challenge.
+     */
+    const uploadOne = async (file, questionId) => {
+      const uploadUrl = generateUrl('/apps/formvox/public/{fileId}/{token}/upload', {
+        fileId: props.fileId,
+        token: props.token
+      });
+      const send = async () => {
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('questionId', questionId);
+        formData.append('tempResponseId', tempResponseId.value);
+        let proof = !!uploadGrant.value;
+        if (uploadGrant.value) {
+          formData.append('uploadGrant', uploadGrant.value);
+        } else {
+          const altcha = await solveAltchaChallenge();
+          if (altcha) {
+            proof = true;
+            formData.append('altcha', JSON.stringify(altcha));
+          }
         }
-      }
-
-      // Default: linear navigation
-      if (hasNextPage.value) {
-        currentPageIndex.value++;
-        saveDraft();
-        focusFirstQuestion();
+        try {
+          const { data } = await axios.post(uploadUrl, formData, {
+            headers: { 'Content-Type': 'multipart/form-data', ...passwordHeaders }
+          });
+          return data;
+        } catch (err) {
+          // A busy form answers with a pass, so the next try of this file needs no new challenge.
+          if (err.response?.data?.uploadGrant) {
+            uploadGrant.value = err.response.data.uploadGrant;
+          }
+          throw proof ? err : withoutProof(err);
+        }
+      };
+      try {
+        return await send();
+      } catch (err) {
+        if (err.response?.data?.reason !== 'challenge_failed' || !uploadGrant.value) {
+          throw err;
+        }
+        uploadGrant.value = null;
+        return send();
       }
     };
 
@@ -1012,13 +1085,17 @@ export default {
         return {}; // No files to upload
       }
 
+      // A page left open past the day the server keeps an unsubmitted fill's files: they are gone, so they go again.
+      if (uploadsStartedAt && Date.now() - uploadsStartedAt > UPLOADS_KEPT_MS) {
+        uploaded = new WeakMap();
+        tempResponseId.value = null;
+        uploadGrant.value = null;
+        uploadsStartedAt = 0;
+      }
+
       // Generate a temp response ID if we don't have one yet
       if (!tempResponseId.value) {
-        tempResponseId.value = crypto.randomUUID ? crypto.randomUUID() :
-          'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
-            const r = Math.random() * 16 | 0;
-            return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
-          });
+        tempResponseId.value = newFillId();
       }
 
       const fileAnswers = {};
@@ -1029,23 +1106,18 @@ export default {
 
         for (let i = 0; i < files.length; i++) {
           const file = files[i];
-          uploadProgress.value = t('Uploading {name} …', { name: file.name });
-
-          const formData = new FormData();
-          formData.append('file', file);
-          formData.append('questionId', questionId);
-          formData.append('tempResponseId', tempResponseId.value);
-
-          const uploadUrl = generateUrl('/apps/formvox/public/{fileId}/{token}/upload', {
-            fileId: props.fileId,
-            token: props.token
-          });
-
-          const response = await axios.post(uploadUrl, formData, {
-            headers: { 'Content-Type': 'multipart/form-data' }
-          });
-
-          uploadedFiles.push(response.data);
+          if (!uploaded.has(file)) {
+            // TRANSLATORS: {name} is a file name
+            uploadProgress.value = t('formvox', 'Uploading {name} …', { name: file.name });
+            // Each file its own minute: a long first file leaves the next one room to try again.
+            const { uploadGrant: grant, ...answer } = await withRetry(() => uploadOne(file, questionId), Date.now() + RETRY_WINDOW_MS, () => { busy.value = true; });
+            if (grant) {
+              uploadGrant.value = grant;
+            }
+            uploadsStartedAt = uploadsStartedAt || Date.now();
+            uploaded.set(file, answer);
+          }
+          uploadedFiles.push(uploaded.get(file));
         }
 
         // Store file metadata as the answer
@@ -1128,29 +1200,50 @@ export default {
 
       submitting.value = true;
       error.value = null;
+      busy.value = false;
+      let busyTimer = null;
 
       try {
-        // Step 1: Upload any pending files
+        // Step 1: Upload any pending files; a busy server is tried again for a minute per file (7a, 3a-5)
         const fileAnswers = await uploadFiles();
 
         // Step 2: Merge file metadata into answers
         const finalAnswers = { ...answers, ...fileAnswers };
 
-        // Step 3: Solve ALTCHA challenge (anti-bot, NAT-friendly).
-        // Skip in preview mode and when explicitly disabled (e.g. tests).
-        const altcha = await solveAltchaChallenge();
-
-        // Step 4: Submit the response
+        // Step 3: Submit the response, with the ALTCHA proof (anti-bot, NAT-friendly). A retry after "busy" brings
+        // the pass the server gave instead, and the same submission id, so nothing is stored twice.
         const url = generateUrl('/apps/formvox/public/{fileId}/{token}/submit', {
           fileId: props.fileId,
           token: props.token
         });
-
-        const response = await axios.post(url, { answers: finalAnswers, altcha });
+        let retryToken = null;
+        // Its own minute, after the uploads: only then is it "not saved", with the answers kept.
+        const deadline = Date.now() + RETRY_WINDOW_MS;
+        const response = await withRetry(async (lastError) => {
+          retryToken = lastError?.response?.data?.retryToken ?? retryToken;
+          const altcha = retryToken ? null : await solveAltchaChallenge();
+          if (!retryToken && !altcha && lastError) {
+            // No proof this time (the challenge could not be fetched): wait and try again rather than be refused.
+            throw lastError;
+          }
+          if (busyTimer === null) {
+            busyTimer = setTimeout(() => { busy.value = true; }, BUSY_NOTICE_MS);
+          }
+          try {
+            return await axios.post(url, { answers: finalAnswers, altcha, submissionId: submissionId.value, retryToken, timezone: browserTimeZone() }, { headers: passwordHeaders });
+          } catch (err) {
+            throw altcha || retryToken ? err : withoutProof(err);
+          }
+        }, deadline, () => { busy.value = true; });
 
         submitted.value = true;
+        rememberAnswered();
         ttsStop();
+        // A save still pending would bring the draft back, with a new id: a second send would store it again.
+        clearTimeout(draftSaveTimeout);
+        draftSaveTimeout = null;
         localStorage.removeItem(draftKey);
+        submissionId.value = newFillId();
 
         if (response.data.score) {
           score.value = response.data.score;
@@ -1163,23 +1256,35 @@ export default {
           }
         });
       } catch (err) {
-        error.value = err.response?.data?.error || t('Failed to submit response');
+        // Never "received" without the server's confirmation; the answers stay in this browser's draft.
+        error.value = isTransient(err)
+          ? t('formvox', 'Not saved. Please try again.')
+          : (err.response?.data?.error || t('formvox', 'Failed to submit response'));
       } finally {
+        clearTimeout(busyTimer);
+        busy.value = false;
         submitting.value = false;
         uploadProgress.value = '';
       }
     };
 
-    // Clean up TTS on unmount
     onBeforeUnmount(() => {
       ttsStop();
+      // A pending draft save runs now: the last answers are kept and nothing writes after the form is gone.
+      if (draftSaveTimeout) {
+        clearTimeout(draftSaveTimeout);
+        writeDraft();
+      }
     });
 
     return {
       answers,
+      submitNote,
+      realProgress,
       submitted,
       submitting,
       uploadProgress,
+      busy,
       error,
       score,
       currentPageIndex,
@@ -1194,6 +1299,7 @@ export default {
       footerBlocks,
       thankYouBlocks,
       globalStyles,
+      blockStyles,
       brandingTokens,
       isLimitReached,
       updateAnswer,
@@ -1204,6 +1310,11 @@ export default {
       // Draft
       draftRestored,
       clearDraft,
+      // Answered before in this browser
+      answeredBefore,
+      answerAgain,
+      answerAgainRef,
+      formTitleRef,
       // Accessibility
       validationErrors,
       setBadInput,
@@ -1245,7 +1356,7 @@ export default {
   white-space: normal;
   padding: 8px 16px;
   background: var(--color-primary-element);
-  color: white;
+  color: var(--color-primary-element-text);
   border-radius: var(--border-radius);
   display: block;
   margin-bottom: 16px;
@@ -1272,6 +1383,19 @@ export default {
     max-width: 500px;
     margin: 0 auto;
     line-height: 1.5;
+  }
+}
+
+.answered-zone {
+  text-align: center;
+  padding: 40px 20px;
+
+  h2 {
+    margin-bottom: 20px;
+  }
+
+  :deep(.button-vue) {
+    margin: 0 auto;
   }
 }
 
@@ -1326,7 +1450,7 @@ export default {
 
   .draft-continue {
     background: var(--color-primary-element);
-    color: white;
+    color: var(--color-primary-element-text);
     border: none;
     border-radius: var(--border-radius);
     padding: 6px 16px;
@@ -1350,8 +1474,8 @@ export default {
 
     &:hover {
       background: var(--color-background-hover);
-      color: var(--color-error);
-      border-color: var(--color-error);
+      color: var(--color-text-error);
+      border-color: var(--color-text-error);
     }
   }
 }
@@ -1362,6 +1486,11 @@ export default {
   h1 {
     margin: 0 0 10px;
     font-size: 28px;
+
+    // Focused only by script, after "Send another answer": a start point, not a control.
+    &:focus {
+      outline: none;
+    }
   }
 
   .form-description {
@@ -1372,35 +1501,7 @@ export default {
     &.align-left { text-align: left; }
     &.align-center { text-align: center; }
     &.align-right { text-align: right; }
-
-    h1 { font-size: 1.6em; font-weight: 700; margin: 0.5em 0 0.3em; color: var(--color-main-text); }
-    h2 { font-size: 1.35em; font-weight: 700; margin: 0.5em 0 0.3em; color: var(--color-main-text); }
-    h3 { font-size: 1.15em; font-weight: 700; margin: 0.5em 0 0.3em; color: var(--color-main-text); }
-    h4, h5, h6 { font-weight: 700; margin: 0.5em 0 0.3em; color: var(--color-main-text); }
-    p { margin: 0.4em 0; }
-    ul { list-style: disc; padding-left: 1.5em; margin: 0.4em 0; }
-    ol { list-style: decimal; padding-left: 1.5em; margin: 0.4em 0; }
-    li { margin: 0.2em 0; }
-    a { color: var(--color-primary-element); text-decoration: underline; }
-    code { background: var(--color-background-hover); padding: 2px 4px; border-radius: 3px; font-family: monospace; }
-    pre { background: var(--color-background-hover); padding: 8px; border-radius: 4px; overflow-x: auto; }
-    blockquote { border-left: 3px solid var(--color-border); padding-left: 12px; margin: 0.4em 0; }
   }
-}
-
-.section-description {
-  h1 { font-size: 1.6em; font-weight: 700; margin: 0.5em 0 0.3em; }
-  h2 { font-size: 1.35em; font-weight: 700; margin: 0.5em 0 0.3em; }
-  h3 { font-size: 1.15em; font-weight: 700; margin: 0.5em 0 0.3em; }
-  h4, h5, h6 { font-weight: 700; margin: 0.5em 0 0.3em; }
-  p { margin: 0.4em 0; }
-  ul { list-style: disc; padding-left: 1.5em; margin: 0.4em 0; }
-  ol { list-style: decimal; padding-left: 1.5em; margin: 0.4em 0; }
-  li { margin: 0.2em 0; }
-  a { color: var(--color-primary-element); text-decoration: underline; }
-  code { background: var(--color-background-hover); padding: 2px 4px; border-radius: 3px; font-family: monospace; }
-  pre { background: var(--color-background-hover); padding: 8px; border-radius: 4px; overflow-x: auto; }
-  blockquote { border-left: 3px solid var(--color-border); padding-left: 12px; margin: 0.4em 0; }
 }
 
 .page-indicator {
@@ -1421,6 +1522,14 @@ export default {
   border-radius: var(--border-radius-large);
 }
 
+.submit-note {
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-text-maxcontrast);
+}
+
 .form-actions {
   display: flex;
   justify-content: flex-end;
@@ -1431,11 +1540,16 @@ export default {
   min-height: 0;
 }
 
+.busy-message {
+  margin-top: 12px;
+  color: var(--color-text-maxcontrast);
+}
+
 .error-message {
   margin-top: 20px;
   padding: 12px 16px;
   background: var(--color-error);
-  color: white;
+  color: var(--color-error-text);
   border-radius: var(--border-radius);
 }
 

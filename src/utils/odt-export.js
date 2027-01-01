@@ -2,6 +2,13 @@ import { OdtDocument, fillTemplate } from 'odf-kit';
 import { zipSync } from 'fflate';
 import axios from '@nextcloud/axios';
 import { generateUrl } from '@nextcloud/router';
+import { respondentName } from './respondent.js';
+import { imagePixelSize } from './imageSize.js';
+import { uprightImage } from './imageOrientation.js';
+import { t } from './l10n.js';
+
+// An ODT is not HTML: placeholders go in as they are, not HTML-escaped.
+const RAW = { escape: false, sanitize: false };
 
 /**
  * Format an answer value for ODT display.
@@ -22,7 +29,8 @@ function formatAnswerForOdt(answer, question) {
 				const cells = (question.columns || []).map(col =>
 					`${col.label}: ${row[col.id] || '-'}`
 				);
-				return `Row ${i + 1}: ${cells.join(', ')}`;
+				// TRANSLATORS: Line in an exported document; {n} is the row number, {cells} the answers in that row
+				return t('formvox', 'Row {n}: {cells}', { n: i + 1, cells: cells.join(', ') }, undefined, RAW);
 			}).join('\n');
 		}
 		if (question && question.options) {
@@ -117,6 +125,23 @@ function getMimeType(filename) {
 	return types[ext] || 'image/png';
 }
 
+const IMAGE_BOX_CM = { width: 12, height: 8 };
+const CM_PER_PIXEL = 2.54 / 96;
+
+/**
+ * The image's own size at 96 dpi, shrunk into the box at its aspect ratio; the whole box when the header is unreadable.
+ */
+function imageFrameSize(bytes) {
+	const size = imagePixelSize(bytes);
+	if (!size) {
+		return { width: `${IMAGE_BOX_CM.width}cm`, height: `${IMAGE_BOX_CM.height}cm` };
+	}
+	// Never enlarged: a small icon blown up to the box turns into a blurry block.
+	const scale = Math.min(CM_PER_PIXEL, IMAGE_BOX_CM.width / size.width, IMAGE_BOX_CM.height / size.height);
+	const cm = (pixels) => `${Math.max(0.01, Number((pixels * scale).toFixed(2)))}cm`;
+	return { width: cm(size.width), height: cm(size.height) };
+}
+
 /**
  * Generate an ODT document for a single form response.
  * @param {Object} form - The form definition
@@ -136,16 +161,18 @@ export async function generateResponseOdt(form, response, fileId) {
 
 	// Submission info
 	const submittedAt = new Date(response.submitted_at).toLocaleString();
-	const respondent = response.respondent.type === 'user'
-		? response.respondent.display_name
-		: 'Anonymous';
+	const respondent = respondentName(response, t('formvox', 'Anonymous'));
 
 	doc.addParagraph((p) => {
-		p.addText('Submitted: ', { bold: true });
+		// TRANSLATORS: Label in an exported document; the date of the response follows
+		p.addText(t('formvox', 'Submitted:'), { bold: true });
+		p.addText(' ');
 		p.addText(submittedAt);
 	});
 	doc.addParagraph((p) => {
-		p.addText('Respondent: ', { bold: true });
+		// TRANSLATORS: Label in an exported document; the name of who answered follows
+		p.addText(t('formvox', 'Respondent:'), { bold: true });
+		p.addText(' ');
 		p.addText(respondent);
 	});
 
@@ -189,11 +216,13 @@ export async function generateResponseOdt(form, response, fileId) {
 							filename: file.filename,
 						});
 						const imgResponse = await axios.get(url, { responseType: 'arraybuffer' });
-						const imgBytes = new Uint8Array(imgResponse.data);
+						// Upright first, so the frame below gets the size of the turned picture.
+						const imgBytes = await uprightImage(new Uint8Array(imgResponse.data));
 						doc.addImage(imgBytes, {
-							width: '12cm',
-							height: '8cm',
+							...imageFrameSize(imgBytes),
 							mimeType: getMimeType(file.filename),
+							// Inline, so images flow below each other; odf-kit writes this verbatim and its 'as-character' is not valid ODF.
+							anchor: 'as-char',
 						});
 					} catch (e) {
 						// Image fetch failed, skip embedding
@@ -267,10 +296,8 @@ function buildTemplateData(form, response) {
 	const data = {
 		response_id: response.id,
 		submitted_at: new Date(response.submitted_at).toLocaleString(),
-		respondent_name: response.respondent.type === 'user'
-			? response.respondent.display_name
-			: 'Anonymous',
-		respondent_type: response.respondent.type,
+		respondent_name: respondentName(response, t('formvox', 'Anonymous')),
+		respondent_type: response.respondent?.type ?? (response.source === 'api' ? 'api' : 'anonymous'),
 		form_title: form.title,
 	};
 

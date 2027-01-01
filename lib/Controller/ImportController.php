@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace OCA\FormVox\Controller;
 
 use OCA\FormVox\AppInfo\Application;
+use OCA\FormVox\Exception\RequestException;
+use OCA\FormVox\L10n\Translatable;
 use OCA\FormVox\Service\MicrosoftFormsApiClient;
 use OCA\FormVox\Service\MicrosoftFormsAuthService;
 use OCA\FormVox\Service\MSFormsImportService;
 use OCP\AppFramework\Controller;
-use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\DataResponse;
@@ -19,29 +20,16 @@ use OCP\IURLGenerator;
 use Psr\Log\LoggerInterface;
 
 class ImportController extends Controller {
-	private MicrosoftFormsAuthService $authService;
-	private ?MicrosoftFormsApiClient $apiClient;
-	private ?MSFormsImportService $importService;
-	private IURLGenerator $urlGenerator;
-	private LoggerInterface $logger;
-	private ?string $userId;
-
 	public function __construct(
 		IRequest $request,
-		MicrosoftFormsAuthService $authService,
-		?MicrosoftFormsApiClient $apiClient,
-		?MSFormsImportService $importService,
-		IURLGenerator $urlGenerator,
-		LoggerInterface $logger,
-		?string $userId,
+		private MicrosoftFormsAuthService $authService,
+		private ?MicrosoftFormsApiClient $apiClient,
+		private ?MSFormsImportService $importService,
+		private IURLGenerator $urlGenerator,
+		private LoggerInterface $logger,
+		private ?string $userId,
 	) {
 		parent::__construct(Application::APP_ID, $request);
-		$this->authService = $authService;
-		$this->apiClient = $apiClient;
-		$this->importService = $importService;
-		$this->urlGenerator = $urlGenerator;
-		$this->logger = $logger;
-		$this->userId = $userId;
 	}
 
 	/**
@@ -50,9 +38,8 @@ class ImportController extends Controller {
 	#[NoAdminRequired]
 	public function getMsAuthUrl(): DataResponse {
 		if (!$this->authService->isConfigured()) {
-			return new DataResponse([
-				'error' => 'Microsoft Forms is not configured. Ask your administrator to configure it.',
-			], Http::STATUS_SERVICE_UNAVAILABLE);
+			// TRANSLATORS: Error shown when the admin has not set up the Microsoft Forms import
+			throw RequestException::unavailable(Translatable::t('Microsoft Forms is not configured. Ask your administrator to configure it.'));
 		}
 
 		$authUrl = $this->authService->getAuthorizationUrl($this->userId);
@@ -131,30 +118,19 @@ class ImportController extends Controller {
 	#[NoAdminRequired]
 	public function listMsForms(): DataResponse {
 		if ($this->apiClient === null) {
-			return new DataResponse([
-				'error' => 'API client not available',
-			], Http::STATUS_SERVICE_UNAVAILABLE);
+			// TRANSLATORS: Error shown when the Microsoft Forms import is not set up on this server
+			throw RequestException::unavailable(Translatable::t('The Microsoft Forms import is not available'));
 		}
 
 		$accessToken = $this->authService->getValidAccessToken($this->userId);
 		if ($accessToken === null) {
-			return new DataResponse([
-				'error' => 'Not connected to Microsoft. Please connect first.',
-				'needsAuth' => true,
-			], Http::STATUS_UNAUTHORIZED);
+			throw RequestException::notConnected();
 		}
 
-		try {
-			$forms = $this->apiClient->listForms($accessToken);
-			return new DataResponse([
-				'forms' => $forms,
-			]);
-		} catch (\Exception $e) {
-			$this->logger->error('Failed to list MS Forms', ['exception' => $e]);
-			return new DataResponse([
-				'error' => 'Failed to fetch forms: ' . $e->getMessage(),
-			], Http::STATUS_INTERNAL_SERVER_ERROR);
-		}
+		$forms = $this->apiClient->listForms($accessToken);
+		return new DataResponse([
+			'forms' => $forms,
+		]);
 	}
 
 	/**
@@ -164,39 +140,28 @@ class ImportController extends Controller {
 	#[NoAdminRequired]
 	public function previewMsForm(string $msFormId): DataResponse {
 		if ($this->apiClient === null) {
-			return new DataResponse([
-				'error' => 'API client not available',
-			], Http::STATUS_SERVICE_UNAVAILABLE);
+			// TRANSLATORS: Error shown when the Microsoft Forms import is not set up on this server
+			throw RequestException::unavailable(Translatable::t('The Microsoft Forms import is not available'));
 		}
 
 		$accessToken = $this->authService->getValidAccessToken($this->userId);
 		if ($accessToken === null) {
-			return new DataResponse([
-				'error' => 'Not connected to Microsoft',
-				'needsAuth' => true,
-			], Http::STATUS_UNAUTHORIZED);
+			throw RequestException::notConnected();
 		}
 
-		try {
-			$formData = $this->apiClient->getForm($accessToken, $msFormId);
-			$questions = $this->apiClient->getQuestions($accessToken, $msFormId);
+		$formData = $this->apiClient->getForm($accessToken, $msFormId);
+		$questions = $this->apiClient->getQuestions($accessToken, $msFormId);
 
-			// Map question types for preview
-			$mappedQuestions = [];
-			foreach ($questions as $question) {
-				$mappedQuestions[] = $this->importService->mapQuestionType($question);
-			}
-
-			return new DataResponse([
-				'form' => $formData,
-				'questions' => $mappedQuestions,
-			]);
-		} catch (\Exception $e) {
-			$this->logger->error('Failed to preview MS Form', ['exception' => $e]);
-			return new DataResponse([
-				'error' => 'Failed to load form: ' . $e->getMessage(),
-			], Http::STATUS_INTERNAL_SERVER_ERROR);
+		// Map question types for preview
+		$mappedQuestions = [];
+		foreach ($questions as $question) {
+			$mappedQuestions[] = $this->importService->mapQuestionType($question);
 		}
+
+		return new DataResponse([
+			'form' => $formData,
+			'questions' => $mappedQuestions,
+		]);
 	}
 
 	/**
@@ -210,41 +175,30 @@ class ImportController extends Controller {
 		bool $includeResponses = true,
 	): DataResponse {
 		if ($this->importService === null) {
-			return new DataResponse([
-				'error' => 'Import service not available',
-			], Http::STATUS_SERVICE_UNAVAILABLE);
+			throw RequestException::unavailable(Translatable::t('The Microsoft Forms import is not available'));
 		}
 
 		$accessToken = $this->authService->getValidAccessToken($this->userId);
 		if ($accessToken === null) {
-			return new DataResponse([
-				'error' => 'Not connected to Microsoft',
-				'needsAuth' => true,
-			], Http::STATUS_UNAUTHORIZED);
+			throw RequestException::notConnected();
 		}
 
-		try {
-			$result = $this->importService->importForm(
-				$this->userId,
-				$accessToken,
-				$msFormId,
-				$path,
-				$includeResponses
-			);
+		$result = $this->importService->importForm(
+			$this->userId,
+			$accessToken,
+			$msFormId,
+			$path,
+			$includeResponses
+		);
 
-			return new DataResponse([
-				'success' => true,
-				'fileId' => $result['fileId'],
-				'title' => $result['title'],
-				'questionsImported' => $result['questionsImported'],
-				'responsesImported' => $result['responsesImported'],
-				'warnings' => $result['warnings'] ?? [],
-			]);
-		} catch (\Exception $e) {
-			$this->logger->error('Failed to import MS Form', ['exception' => $e]);
-			return new DataResponse([
-				'error' => 'Failed to import form: ' . $e->getMessage(),
-			], Http::STATUS_INTERNAL_SERVER_ERROR);
-		}
+		return new DataResponse([
+			'success' => true,
+			'fileId' => $result['fileId'],
+			'title' => $result['title'],
+			'questionsImported' => $result['questionsImported'],
+			'responsesImported' => $result['responsesImported'],
+			'responsesSkipped' => $result['responsesSkipped'] ?? 0,
+			'warnings' => $result['warnings'] ?? [],
+		]);
 	}
 }
