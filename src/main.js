@@ -2,6 +2,7 @@ import { createApp } from 'vue';
 import { translate, translatePlural } from '@nextcloud/l10n';
 import { loadState } from '@nextcloud/initial-state';
 import '@nextcloud/dialogs/style.css';
+import './styles/menus.css';
 import App from './views/App.vue';
 
 // Load initial state
@@ -16,9 +17,11 @@ const app = createApp(App, {
   msFormsConfigured,
 });
 
-// Make translation functions globally available
-app.config.globalProperties.t = (text, vars = {}) => translate('formvox', text, vars);
-app.config.globalProperties.n = (singular, plural, count, vars = {}) => translatePlural('formvox', singular, plural, count, vars);
+// Make translation functions globally available. Call sites pass the app id
+// first, because that is the only form the Nextcloud
+// Transifex extractor can see.
+app.config.globalProperties.t = translate;
+app.config.globalProperties.n = translatePlural;
 
 app.mount('#formvox-app');
 // test trigger Mon Feb  2 11:55:35 CET 2026

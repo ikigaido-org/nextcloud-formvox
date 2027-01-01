@@ -5,7 +5,12 @@ declare(strict_types=1);
 namespace OCA\FormVox\Controller;
 
 use OCA\FormVox\AppInfo\Application;
+use OCA\FormVox\AuditLog\AuditLogger;
+use OCA\FormVox\Exception\RequestException;
+use OCA\FormVox\L10n\Translatable;
+use OCA\FormVox\Pdf\PdfMailPolicy;
 use OCA\FormVox\Service\AiFormGeneratorService;
+use OCA\FormVox\Service\ExternalImagesPolicy;
 use OCA\FormVox\Service\MicrosoftFormsAuthService;
 use OCA\FormVox\Service\TemplateService;
 use OCP\AppFramework\Controller;
@@ -13,26 +18,22 @@ use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\IConfig;
+use OCP\IL10N;
 use OCP\IRequest;
 
 class SettingsController extends Controller {
-	private IConfig $config;
-	private MicrosoftFormsAuthService $msFormsAuthService;
-	private AiFormGeneratorService $aiService;
-	private TemplateService $templateService;
-
 	public function __construct(
 		IRequest $request,
-		IConfig $config,
-		MicrosoftFormsAuthService $msFormsAuthService,
-		AiFormGeneratorService $aiService,
-		TemplateService $templateService,
+		private IConfig $config,
+		private MicrosoftFormsAuthService $msFormsAuthService,
+		private AiFormGeneratorService $aiService,
+		private TemplateService $templateService,
+		private PdfMailPolicy $pdfMailPolicy,
+		private IL10N $l,
+		private ExternalImagesPolicy $externalImagesPolicy,
+		private AuditLogger $auditLogger,
 	) {
 		parent::__construct(Application::APP_ID, $request);
-		$this->config = $config;
-		$this->msFormsAuthService = $msFormsAuthService;
-		$this->aiService = $aiService;
-		$this->templateService = $templateService;
 	}
 
 	/**
@@ -46,20 +47,18 @@ class SettingsController extends Controller {
 	 * Add a new template — `form` is the full form JSON snapshot (admin only)
 	 */
 	public function addAdminTemplate(string $title, string $description, array $form): DataResponse {
-		try {
-			$entry = $this->templateService->addTemplate($title, $description, $form);
-			return new DataResponse(['template' => $entry]);
-		} catch (\Throwable $e) {
-			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
-		}
+		return new DataResponse(['template' => $this->templateService->addTemplate($title, $description, $form)]);
 	}
 
 	/**
 	 * Delete a template by id (admin only)
 	 */
 	public function deleteAdminTemplate(string $id): DataResponse {
-		$ok = $this->templateService->removeTemplate($id);
-		return new DataResponse(['success' => $ok]);
+		if (!$this->templateService->removeTemplate($id)) {
+			// TRANSLATORS: Error shown when an admin removes a template that is already gone
+			throw RequestException::notFound(Translatable::t('Template not found'));
+		}
+		return new DataResponse(['success' => true]);
 	}
 
 	/**
@@ -70,15 +69,46 @@ class SettingsController extends Controller {
 		return new DataResponse(['templates' => $this->templateService->listTemplates()]);
 	}
 
+	/** Whether anonymous respondents get their PDF with the confirmation email too (admin only); not without a shared cache. */
+	public function savePdf(bool $anonymous): DataResponse {
+		$anonymous = $anonymous && $this->pdfMailPolicy->sharedCache();
+		$this->config->setAppValue(Application::APP_ID, PdfMailPolicy::ANONYMOUS_SETTING, $anonymous ? '1' : '0');
+		// What was saved, which is off without a shared cache whatever was asked.
+		$this->auditLogger->log('formvox.pdf_settings.updated', $anonymous
+			? 'Anonymous respondents get the PDF of their response with the confirmation email'
+			: 'Anonymous respondents no longer get the PDF of their response with the confirmation email', [
+				'anonymous' => $anonymous,
+			]);
+		return new DataResponse(['anonymous' => $anonymous]);
+	}
+
 	/**
 	 * Save embed settings (admin only)
 	 */
 	public function saveEmbed(string $allowedDomains): DataResponse {
 		$this->config->setAppValue(Application::APP_ID, 'embed_allowed_domains', $allowedDomains);
+		$this->auditLogger->log('formvox.embed_domains.updated', 'Domains allowed to embed forms were set to %s', [
+			'allowedDomains' => implode(',', preg_split('/[\s,]+/', $allowedDomains, -1, PREG_SPLIT_NO_EMPTY) ?: []),
+		]);
 
 		return new DataResponse([
 			'success' => true,
 			'allowedDomains' => $allowedDomains,
+		]);
+	}
+
+	/**
+	 * Allow images from external websites in descriptions (admin only)
+	 */
+	public function saveExternalImages(bool $enabled): DataResponse {
+		$this->externalImagesPolicy->setEnabled($enabled);
+		$this->auditLogger->log('formvox.external_images.updated', $enabled ? 'Loading external images was turned on' : 'Loading external images was turned off', [
+			'enabled' => $enabled,
+		]);
+
+		return new DataResponse([
+			'success' => true,
+			'enabled' => $enabled,
 		]);
 	}
 
@@ -106,7 +136,8 @@ class SettingsController extends Controller {
 	): DataResponse {
 		if ($enabled && !$this->aiService->isProviderAvailable()) {
 			return new DataResponse(
-				['error' => 'No AI text-to-text provider is configured on this instance. Install an AI provider (e.g. integration_openai) first.'],
+				// TRANSLATORS: %s is the technical name of a Nextcloud app, "integration_openai"; keep it as is
+				['error' => $this->l->t('No AI text-to-text provider is configured on this instance. Install an AI provider (for example %s) first.', ['integration_openai'])],
 				Http::STATUS_CONFLICT
 			);
 		}
@@ -166,9 +197,18 @@ class SettingsController extends Controller {
 		$this->msFormsAuthService->setClientId($clientId);
 		$this->msFormsAuthService->setTenantId($tenantId);
 
+		$secretChanged = false;
 		if ($clientSecret !== null && $clientSecret !== '') {
 			$this->msFormsAuthService->setClientSecret($clientSecret);
+			$secretChanged = true;
 		}
+		$this->auditLogger->log('formvox.ms_forms_config.updated', $secretChanged
+			? 'Microsoft Forms import was set to client %s in tenant %s with a new client secret'
+			: 'Microsoft Forms import was set to client %s in tenant %s', [
+				'clientId' => $clientId,
+				'tenantId' => $tenantId,
+				'secretChanged' => $secretChanged,
+			]);
 
 		return new DataResponse([
 			'success' => true,

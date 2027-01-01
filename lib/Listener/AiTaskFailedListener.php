@@ -15,12 +15,10 @@ use OCP\TaskProcessing\Events\TaskFailedEvent;
  * @template-implements IEventListener<Event>
  */
 class AiTaskFailedListener implements IEventListener {
-	private AiPendingMapper $pendingMapper;
-	private INotificationManager $notificationManager;
-
-	public function __construct(AiPendingMapper $pendingMapper, INotificationManager $notificationManager) {
-		$this->pendingMapper = $pendingMapper;
-		$this->notificationManager = $notificationManager;
+	public function __construct(
+		private AiPendingMapper $pendingMapper,
+		private INotificationManager $notificationManager,
+	) {
 	}
 
 	public function handle(Event $event): void {
@@ -40,7 +38,8 @@ class AiTaskFailedListener implements IEventListener {
 			return;
 		}
 
-		$err = method_exists($task, 'getErrorMessage') ? $task->getErrorMessage() : 'Unknown error';
+		// Without a message the Notifier shows a translated "Unknown error".
+		$err = method_exists($task, 'getErrorMessage') ? $task->getErrorMessage() : null;
 
 		try {
 			$n = $this->notificationManager->createNotification();
@@ -50,7 +49,7 @@ class AiTaskFailedListener implements IEventListener {
 				->setObject('task', (string)$task->getId())
 				->setSubject('ai_form_failed', [
 					'formTitle' => $pending->getTitle(),
-					'reason' => $err ?? 'Unknown error',
+					'reason' => $err ?? '',
 				]);
 			$this->notificationManager->notify($n);
 		} catch (\Exception $e) {

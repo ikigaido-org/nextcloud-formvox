@@ -1,30 +1,29 @@
 <template>
   <div class="block-html" :class="alignmentClass">
-    <div v-if="block.settings.content" v-html="sanitizedHtml"></div>
-    <p v-else-if="editMode" class="placeholder">{{ t('Enter HTML in settings') }}</p>
+    <div v-if="block.settings.content" class="fv-markdown fv-markdown--html" v-html="sanitizedHtml"></div>
+    <p v-else-if="editMode" class="placeholder">{{ t('formvox', 'Enter HTML in settings') }}</p>
   </div>
 </template>
 
 <script>
 import { computed } from 'vue';
 import { t } from '@/utils/l10n';
-import DOMPurify from 'dompurify';
+import { sanitizeBlockHtml } from '@/utils/blockHtml';
+import '@/styles/markdown.scss';
 
 export default {
   name: 'HtmlBlock',
   props: {
     block: { type: Object, required: true },
     editMode: { type: Boolean, default: false },
+    globalStyles: { type: Object, default: () => ({}) },
   },
   setup(props) {
     const alignmentClass = computed(() => `align-${props.block.alignment || 'left'}`);
 
     const sanitizedHtml = computed(() => {
       if (!props.block.settings.content) return '';
-      return DOMPurify.sanitize(props.block.settings.content, {
-        ALLOWED_TAGS: ['p', 'br', 'strong', 'em', 'u', 'a', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'code', 'pre', 'span', 'div'],
-        ALLOWED_ATTR: ['href', 'target', 'rel', 'class', 'style'],
-      });
+      return sanitizeBlockHtml(props.block.settings.content, { colours: !props.globalStyles.plain });
     });
 
     return { alignmentClass, sanitizedHtml, t };

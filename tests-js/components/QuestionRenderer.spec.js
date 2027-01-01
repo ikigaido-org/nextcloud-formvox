@@ -311,6 +311,18 @@ describe('QuestionRenderer', () => {
 			expect(wrapper.findAll('.scale-option')).toHaveLength(5)
 		})
 
+		it('starts at 0 when the scale says so', () => {
+			const wrapper = mountQ({ id: 'q1', type: 'scale', scaleMin: 0, scaleMax: 3 }, { value: null })
+			expect(wrapper.findAll('.scale-option').map((b) => b.text())).toEqual(['0', '1', '2', '3'])
+		})
+
+		it('reads the names older forms used until a save converts them (the demo 1-10)', () => {
+			const wrapper = mountQ({ id: 'q1', type: 'scale', min: 1, max: 10, minLabel: 'Not likely', maxLabel: 'Very likely' }, { value: null })
+			expect(wrapper.findAll('.scale-option')).toHaveLength(10)
+			expect(wrapper.text()).toContain('Not likely')
+			expect(wrapper.text()).toContain('Very likely')
+		})
+
 		it('emits the numeric value on click', async () => {
 			const wrapper = mountQ({ id: 'q1', type: 'scale', scaleMin: 1, scaleMax: 3 }, { value: null })
 			await wrapper.findAll('.scale-option')[1].trigger('click')
@@ -345,13 +357,35 @@ describe('QuestionRenderer', () => {
 	})
 
 	describe('time', () => {
-		it('renders the value and emits on input', async () => {
+		const picker = (wrapper) => wrapper.getComponent({ name: 'NcDateTimePickerNative' })
+
+		it('uses the Nextcloud time picker with the stored time as local hours and minutes', () => {
+			const wrapper = mountQ({ id: 'q1', type: 'time', question: 'When' }, { value: '10:05' })
+			const d = picker(wrapper).props('modelValue')
+			expect([d.getHours(), d.getMinutes()]).toEqual([10, 5])
+			expect(picker(wrapper).attributes('type')).toBe('time')
+			expect(picker(wrapper).attributes('id')).toBe(wrapper.vm.inputId)
+		})
+
+		it('passes no time when none is stored', () => {
+			const wrapper = mountQ({ id: 'q1', type: 'time', question: 'When' }, { value: '' })
+			expect(picker(wrapper).props('modelValue')).toBe(null)
+		})
+
+		it('emits HH:MM when a time is picked, and empty when it is cleared', async () => {
 			const wrapper = mountQ({ id: 'q1', type: 'time', question: 'When' }, { value: '10:00' })
-			const input = wrapper.get('input.time-input')
-			expect(input.element.value).toBe('10:00')
-			input.element.value = '11:30'
-			await input.trigger('input')
-			expect(wrapper.emitted('update:value').at(-1)).toEqual(['11:30'])
+			await picker(wrapper).vm.$emit('update:model-value', new Date(2026, 0, 1, 9, 30))
+			expect(wrapper.emitted('update:value').at(-1)).toEqual(['09:30'])
+			await picker(wrapper).vm.$emit('update:model-value', null)
+			expect(wrapper.emitted('update:value').at(-1)).toEqual([''])
+		})
+
+		it('parseTimeLocal reads HH:MM and returns null for junk', () => {
+			const wrapper = mountQ({ id: 'q1', type: 'time', question: 'When' }, { value: '' })
+			const d = wrapper.vm.parseTimeLocal('17:45')
+			expect([d.getHours(), d.getMinutes()]).toEqual([17, 45])
+			expect(wrapper.vm.parseTimeLocal('nope')).toBe(null)
+			expect(wrapper.vm.parseTimeLocal(null)).toBe(null)
 		})
 	})
 
@@ -528,6 +562,27 @@ describe('QuestionRenderer', () => {
 		it('applies the alignment class', () => {
 			const wrapper = mountQ({ id: 'q1', type: 'descriptor', description: 'x', descriptorAlign: 'center' })
 			expect(wrapper.get('.question-renderer').classes()).toContain('align-center')
+		})
+	})
+
+	describe('Markdown in descriptions', () => {
+		const text = 'Line 1\nLine 2\n\nNext paragraph\n\n* *italic* item\n* second'
+		const expectMarkdown = (el) => {
+			expect(el.classes()).toContain('fv-markdown')
+			expect(el.find('br').exists()).toBe(true)
+			expect(el.findAll('p').map(p => p.text())).toContain('Next paragraph')
+			expect(el.findAll('ul > li')).toHaveLength(2)
+			expect(el.find('li em').text()).toBe('italic')
+		}
+
+		it('styles a question description as Markdown, with its breaks, list and italics', () => {
+			const wrapper = mountQ({ id: 'q1', type: 'text', question: 'Name', description: text })
+			expectMarkdown(wrapper.get('.question-description'))
+		})
+
+		it('styles an info block the same way', () => {
+			const wrapper = mountQ({ id: 'q1', type: 'descriptor', description: text })
+			expectMarkdown(wrapper.get('.question-renderer.descriptor'))
 		})
 	})
 

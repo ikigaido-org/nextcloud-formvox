@@ -44,6 +44,19 @@ Maak een link die iedereen kan benaderen:
 4. Configureer de opties onder **Link settings** (zie hieronder)
 5. Kopieer de link, of download de QR-code
 
+#### Als FormVox "Public links are not allowed" meldt
+
+Sinds versie 1.6.0 volgt FormVox de instellingen van je Nextcloud voor openbare links,
+net als een openbare deellink in Bestanden. Mag je van je beheerder geen deellinks
+maken, dan antwoordt **Create response link** met *Public links are not allowed* (in het
+Nederlands: *Openbare links zijn niet toegestaan*), en mislukt **Replace with a new
+link**. Dat kan na de update naar 1.6.0 voor het eerst gebeuren, omdat eerdere versies
+niet naar deze instellingen keken.
+
+Alleen je beheerder kan dit veranderen. Die kan deellinks voor jou toestaan, of voor een
+groep waar je in zit; zie
+[Wie een openbare link mag maken](../admin/security.nl.md#wie-een-openbare-link-mag-maken).
+
 ## Publieke-link-opties
 
 ### Wachtwoord-bescherming
@@ -53,6 +66,32 @@ Vereist een wachtwoord om het formulier te benaderen:
 1. Open **Link settings** en schakel **Password protect** in
 2. Voer een wachtwoord in en klik op **Save**
 3. Deel het wachtwoord apart met de beoogde respondenten
+
+Het wachtwoord moet voldoen aan de wachtwoordregels van je Nextcloud voor delen; doet
+het dat niet, dan zegt FormVox bij het opslaan waarom. FormVox bewaart alleen een hash
+van het wachtwoord en kan het je dus niet opnieuw laten zien. Wijzigen doe je door een
+nieuw wachtwoord in te voeren en op **Save** te klikken: iedereen die het formulier al
+had geopend, moet dan het nieuwe wachtwoord invullen.
+
+#### Als het wachtwoord niet uit kan
+
+Je beheerder kan in Nextcloud een wachtwoord verplichten op elke openbare link
+(**Dwing wachtwoordbeveiliging af** onder **Instellingen → Beheer → Delen**). Sinds
+versie 1.6.0 volgt FormVox die instelling, net als een openbare deellink in Bestanden:
+
+- Een nieuwe antwoord-link krijgt meteen een wachtwoord. FormVox toont het één keer,
+  met *Copy this generated password now; it will not be shown again.* Kopieer het, of
+  stel een eigen wachtwoord in en klik op **Save**.
+- **Password protect** blijft aan en kan niet uit. Het venster meldt
+  *A password is required for public links.*
+- Een link die al bestond voordat je beheerder de instelling aanzette, blijft zonder
+  wachtwoord werken. Zet je het wachtwoord daarop aan, dan blijft het aan.
+- Dit geldt ook als **Require login to respond** aan staat, of als de link beperkt is
+  tot gebruikers of groepen: respondenten loggen dan in én vullen het wachtwoord in.
+
+Alleen je beheerder kan dit veranderen. Die kan de instelling uitzetten, of jouw groep
+ervan uitzonderen; zie
+[Linkwachtwoord verplicht door Nextcloud](../admin/security.nl.md#linkwachtwoord-verplicht-door-nextcloud).
 
 ### Vervaldatum
 
@@ -77,6 +116,44 @@ Dit is handig voor:
 
 - Interne enquêtes die een publiek-stijl interface nodig hebben
 - Antwoorden verzamelen van specifieke afdelingen
+
+### Notificaties bij nieuwe antwoorden
+
+FormVox stuurt een **Nextcloud-notificatie** (de bel in de bovenbalk) wanneer iemand
+een antwoord indient. Dit staat standaard aan voor degene die het formulier heeft
+aangemaakt — je hoeft het niet zelf in te schakelen.
+
+Zo bekijk of wijzig je wie een melding krijgt:
+
+1. Open je formulier en klik op **Share**
+2. Zoek onder **Response settings** de optie **Notify on new responses**
+3. Je eigen naam staat daar als chip wanneer je de eigenaar van het formulier bent
+4. Voeg via het zoekveld andere gebruikers of groepen toe
+5. Wil je zelf geen melding meer? Verwijder dan je eigen chip
+
+Er gaat één notificatie per inzending uit — er is geen dagelijkse of wekelijkse
+samenvatting.
+
+> **Let op:** dit zijn Nextcloud-notificaties in de app, geen e-mails. Of je ze ook
+> per mail krijgt, hangt af van je persoonlijke Nextcloud-instellingen
+> (**Instellingen → Persoonlijk → Notificaties**), niet van FormVox. De aparte
+> instelling **Email confirmation to respondent** in hetzelfde venster stuurt mail
+> naar de invuller, niet naar jou.
+
+Het blok **Response settings** verschijnt pas zodra er een responslink bestaat. Zie
+je het niet, maak dan eerst de link aan onder **Response link**.
+
+#### Geen notificaties bij een formulier in een Team Folder?
+
+Staat je formulier in een Team Folder (Groupfolder) en krijg je geen meldingen, voeg
+jezelf dan expliciet als ontvanger toe onder **Notify on new responses** in plaats
+van te vertrouwen op het eigenaarschap. Een expliciet genoemde gebruiker of groep
+krijgt altijd een melding.
+
+Dit omzeilt een fout in versies tot en met 1.5.1: bij een formulier in een Team
+Folder kon de eigenaars-notificatie bij een ander lid van de groep terechtkomen in
+plaats van bij de maker van het formulier. Jezelf expliciet toevoegen kan daarna
+gewoon blijven staan.
 
 ## Formulieren embedden
 

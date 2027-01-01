@@ -118,7 +118,7 @@ describe('views/AdminSettings', () => {
 		await wrapper.vm.$nextTick()
 		const banner = wrapper.vm.licenseBanner
 		expect(banner.type).toBe('warning')
-		expect(banner.message).toContain('not known to the licence server')
+		expect(banner.message).toContain('not known to the license server')
 	})
 
 	it('licenseBanner reports an expired licence', async () => {
@@ -173,6 +173,78 @@ describe('views/AdminSettings', () => {
 		expect(banner).not.toBe(null)
 		expect(banner.type).toBe('info')
 		// {count} is interpolated now that translate() gets the app name.
-		expect(banner.message).toContain('250 users')
+		expect(banner.message).toContain('250 accounts')
+	})
+
+	it('sending the PDF to anonymous respondents is off unless the administrator turned it on', async () => {
+		expect(mountAdmin().vm.pdfAnonymous).toBe(false)
+
+		const wrapper = mountAdmin({ initialPdfSettings: { anonymous: false } })
+		await wrapper.vm.togglePdfAnonymous(true)
+
+		expect(axios.post).toHaveBeenCalledWith(expect.stringContaining('/apps/formvox/api/settings/pdf'), { anonymous: true })
+		expect(wrapper.vm.pdfAnonymous).toBe(true)
+	})
+
+	it('without a shared memory cache the PDF for anonymous respondents cannot be switched on', async () => {
+		const wrapper = mountAdmin({ initialPdfSettings: { anonymous: false, sharedCache: false } })
+		await wrapper.findAll('.tab-button').find(b => b.text().includes('Settings')).trigger('click')
+
+		const toggle = wrapper.findAllComponents({ name: 'NcCheckboxRadioSwitch' })
+			.find(c => c.text().includes('Also send the PDF to anonymous respondents'))
+		expect(toggle.vm.$attrs.disabled).toBe(true)
+		expect(wrapper.text()).toContain('Needs a shared memory cache (Redis or Memcached)')
+	})
+
+	it('with a shared memory cache it can', async () => {
+		const wrapper = mountAdmin({ initialPdfSettings: { anonymous: false, sharedCache: true } })
+		await wrapper.findAll('.tab-button').find(b => b.text().includes('Settings')).trigger('click')
+
+		const toggle = wrapper.findAllComponents({ name: 'NcCheckboxRadioSwitch' })
+			.find(c => c.text().includes('Also send the PDF to anonymous respondents'))
+		expect(toggle.vm.$attrs.disabled).toBe(false)
+		expect(wrapper.text()).not.toContain('Needs a shared memory cache')
+	})
+
+	it('a setting that cannot be saved is shown as it was', async () => {
+		axios.post.mockRejectedValueOnce(new Error('down'))
+		const wrapper = mountAdmin({ initialPdfSettings: { anonymous: false } })
+
+		await wrapper.vm.togglePdfAnonymous(true)
+
+		expect(wrapper.vm.pdfAnonymous).toBe(false)
+	})
+
+	it('external images are off unless the administrator turned them on (#170)', async () => {
+		expect(mountAdmin().vm.externalImages).toBe(false)
+		expect(mountAdmin({ initialExternalImages: true }).vm.externalImages).toBe(true)
+
+		const wrapper = mountAdmin()
+		await wrapper.findAll('.tab-button').find(b => b.text().includes('Settings')).trigger('click')
+		const toggle = wrapper.findAllComponents({ name: 'NcCheckboxRadioSwitch' })
+			.find(c => c.text().includes('Allow loading external images (loosens Content Security Policy)'))
+		expect(toggle.props('modelValue')).toBe(false)
+		expect(wrapper.text()).toContain('Images uploaded to FormVox work either way.')
+		// Its own section, not part of the embed settings.
+		const section = wrapper.findAll('.settings-section').find(s => s.find('h2').text() === 'External images')
+		expect(section.text()).toContain('Allow loading external images')
+		expect(section.text()).not.toContain('Allowed domains for embedding')
+
+		await wrapper.vm.toggleExternalImages(true)
+
+		expect(axios.post).toHaveBeenCalledWith(expect.stringContaining('/apps/formvox/api/settings/external-images'), { enabled: true })
+		expect(wrapper.vm.externalImages).toBe(true)
+		expect(wrapper.vm.savingExternalImages).toBe(false)
+	})
+
+	it('external images that cannot be saved stay as they were', async () => {
+		axios.post.mockRejectedValueOnce(new Error('down'))
+		const wrapper = mountAdmin()
+
+		await wrapper.vm.toggleExternalImages(true)
+
+		expect(wrapper.vm.externalImages).toBe(false)
+		expect(wrapper.vm.savingExternalImages).toBe(false)
 	})
 })
+

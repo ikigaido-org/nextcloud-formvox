@@ -1,14 +1,19 @@
 <template>
   <NcModal @close="$emit('close')">
     <div class="share-dialog">
-      <h2>{{ t('Share form') }}</h2>
+      <!-- TRANSLATORS: Heading of the share dialog -->
+      <h2>{{ t('formvox', 'Share form') }}</h2>
 
       <p class="share-description">
-        {{ t('Share this form with others to collect responses.') }}
+        {{ t('formvox', 'Share this form with others to collect responses.') }}
+      </p>
+      <p v-if="!canEditSettings" class="share-readonly-note">
+        {{ t('formvox', 'You have read-only access to this form. Contact the owner to request edit permissions.') }}
       </p>
 
       <div class="share-link-section">
-        <h3>{{ t('Response link') }}</h3>
+        <!-- TRANSLATORS: Heading: the public link people use to fill in the form -->
+        <h3 :id="ids.linkHeading">{{ t('formvox', 'Response link') }}</h3>
 
         <div v-if="shareLink" class="share-link-display">
           <input
@@ -17,31 +22,33 @@
             :value="shareLink"
             readonly
             class="link-input"
+            :aria-labelledby="ids.linkHeading"
           >
-          <NcButton @click="copyLink">
+          <!-- TRANSLATORS: Accessible name of the Copy button next to the response link; keep the word you use for "Copy" -->
+          <NcButton :aria-label="!copied ? t('formvox', 'Copy link') : t('formvox', 'Copied!')" @click="copyLink">
             <template #icon>
               <CopyIcon :size="20" />
             </template>
-            {{ copied ? t('Copied!') : t('Copy') }}
+            {{ copied ? t('formvox', 'Copied!') : t('formvox', 'Copy') }}
           </NcButton>
         </div>
 
         <!-- QR Code -->
         <div v-if="shareLink" class="qr-code-section">
           <canvas ref="qrCanvas" class="qr-canvas" />
-          <NcButton type="tertiary" @click="downloadQr">
+          <NcButton variant="tertiary" @click="downloadQr">
             <template #icon>
               <DownloadIcon :size="20" />
             </template>
-            {{ t('Download QR code') }}
+            {{ t('formvox', 'Download QR code') }}
           </NcButton>
         </div>
 
         <div v-else class="create-link">
-          <p v-if="canShare">{{ t('No link yet. Create one to start collecting responses.') }}</p>
-          <p v-else>{{ t('You do not have permission to create a response link.') }}</p>
-          <NcButton type="primary" :disabled="creatingLink || !canShare" @click="createShareLink">
-            {{ creatingLink ? t('Creating …') : t('Create response link') }}
+          <p v-if="canShare">{{ t('formvox', 'No link yet. Create one to start collecting responses.') }}</p>
+          <p v-else>{{ t('formvox', 'You do not have permission to create a response link.') }}</p>
+          <NcButton variant="primary" :disabled="creatingLink || !canShare" @click="createShareLink">
+            {{ creatingLink ? t('formvox', 'Creating …') : t('formvox', 'Create response link') }}
           </NcButton>
         </div>
       </div>
@@ -50,92 +57,184 @@
       <div v-if="shareLink" class="settings-section">
         <h3>
           <CogIcon :size="18" />
-          {{ t('Response settings') }}
+          <!-- TRANSLATORS: Heading -->
+          {{ t('formvox', 'Response settings') }}
         </h3>
-        <div class="section-content">
+        <fieldset class="section-content" :disabled="!canEditSettings">
           <NcCheckboxRadioSwitch
             :model-value="responseSettings.allowAnonymous"
             @update:model-value="updateResponseSetting('anonymous', $event)"
           >
-            {{ t('Collect anonymously') }}
+            <!-- TRANSLATORS: Switch: do not record who answered -->
+            {{ t('formvox', 'Collect anonymously') }}
           </NcCheckboxRadioSwitch>
 
           <NcCheckboxRadioSwitch
             :model-value="responseSettings.allowMultiple"
             @update:model-value="updateResponseSetting('allow_multiple', $event)"
           >
-            {{ t('Allow multiple submissions') }}
+            {{ t('formvox', 'Allow multiple submissions') }}
           </NcCheckboxRadioSwitch>
+          <p v-if="responseSettings.allowAnonymous && !responseSettings.allowMultiple && !responseSettings.requireLogin && !restricted" class="hint">
+            <!-- TRANSLATORS: Hint under "Allow multiple submissions" when it is off on an anonymous form without login; "Require login to respond" is the switch below it -->
+            {{ t('formvox', 'Without login, only the browser remembers that it answered, and the respondent can still send another answer. For one answer per person, turn on Require login to respond.') }}
+          </p>
 
           <NcCheckboxRadioSwitch
-            :model-value="responseSettings.requireLogin"
+            :model-value="responseSettings.requireLogin || !responseSettings.allowAnonymous"
+            :disabled="!responseSettings.allowAnonymous"
             @update:model-value="updateResponseSetting('require_login', $event)"
           >
-            {{ t('Require login to respond') }}
+            {{ t('formvox', 'Require login to respond') }}
           </NcCheckboxRadioSwitch>
+          <p v-if="!responseSettings.allowAnonymous" class="hint">
+            {{ t('formvox', 'Responses carry the respondent\'s name, so respondents always sign in.') }}
+          </p>
+          <p v-else-if="!responseSettings.allowMultiple && (responseSettings.requireLogin || restricted)" class="hint">
+            <!-- TRANSLATORS: Hint under "Require login to respond" on an anonymous form that takes one answer each and where respondents sign in -->
+            {{ t('formvox', 'One answer per account. Who gave which answer stays anonymous.') }}
+          </p>
 
           <!-- Confirmation email to respondent (#103) -->
           <NcCheckboxRadioSwitch
             :model-value="responseSettings.sendConfirmationEmail"
             @update:model-value="toggleConfirmationEmail"
           >
-            {{ t('Email confirmation to respondent') }}
+            {{ t('formvox', 'Email confirmation to respondent') }}
           </NcCheckboxRadioSwitch>
           <div v-if="responseSettings.sendConfirmationEmail" class="confirmation-email-fields">
-            <small class="hint">{{ t('An email question is added to your form automatically. The respondent receives a confirmation at the address they enter there.') }}</small>
+            <small class="hint">
+              {{ t('formvox', 'An email question is added to your form automatically.') }}
+              <template v-if="confirmsAtAccount">{{ t('formvox', 'Signed-in respondents receive it at their account\'s e-mail address. Others receive it at the address they enter in the question marked as their e-mail.') }}</template>
+              <!-- TRANSLATORS: Hint under "Email confirmation to respondent" on a form that collects anonymously; "it" is the email question just added -->
+              <template v-else>{{ t('formvox', 'Respondents receive the confirmation at the address they enter in it; if they leave it empty, none is sent.') }}</template>
+            </small>
             <NcTextField
               :model-value="responseSettings.confirmationEmailSubject"
-              :placeholder="t('Subject (optional, default uses form title)')"
+              :label="t('formvox', 'Subject (optional, default uses form title)')"
               @update:model-value="updateResponseSetting('confirmationEmailSubject', $event)"
             />
             <NcTextArea
               :model-value="responseSettings.confirmationEmailBody"
-              :placeholder="t('Body (optional, default thanks the respondent)')"
+              :label="t('formvox', 'Body (optional, default thanks the respondent)')"
               :rows="3"
               @update:model-value="updateResponseSetting('confirmationEmailBody', $event)"
             />
+            <NcCheckboxRadioSwitch
+              :model-value="responseSettings.confirmationEmailPdf"
+              :disabled="!responseSettings.keepResponsePdf"
+              @update:model-value="updateResponseSetting('confirmationEmailPdf', !!$event)"
+            >
+              {{ t('formvox', 'Attach a PDF of the response') }}
+            </NcCheckboxRadioSwitch>
+            <small v-if="!responseSettings.keepResponsePdf" class="hint">
+              <!-- TRANSLATORS: Hint under the disabled "Attach a PDF of the response" option; "Keep a PDF of every response" is the switch below it -->
+              {{ t('formvox', 'To attach it, first turn on "Keep a PDF of every response" below.') }}
+            </small>
+            <small v-else-if="responseSettings.confirmationEmailPdf && confirmsAtAccount" class="hint">{{ t('formvox', 'Sent to signed-in respondents at their account\'s e-mail address. Anonymous respondents get it only where the administrator allows it.') }}</small>
+            <small v-else-if="responseSettings.confirmationEmailPdf" class="hint">
+              <!-- TRANSLATORS: Hint under "Attach a PDF of the response" on a form that collects anonymously -->
+              {{ t('formvox', 'Sent only where the administrator allows it, or when a signed-in respondent enters their own account\'s address.') }}
+            </small>
           </div>
 
+          <NcCheckboxRadioSwitch
+            :model-value="responseSettings.keepResponsePdf"
+            @update:model-value="updateResponseSetting('keepResponsePdf', !!$event)"
+          >
+            <!-- TRANSLATORS: Switch: the form keeps a PDF of each response, for downloads, the API, webhooks and the confirmation email -->
+            {{ t('formvox', 'Keep a PDF of every response') }}
+          </NcCheckboxRadioSwitch>
+          <p v-if="responseSettings.keepResponsePdf" class="hint">
+            <!-- TRANSLATORS: Hint under the switch "Keep a PDF of every response" when it is on -->
+            {{ t('formvox', 'Made right after each submission, with the questions as the respondent saw them.') }}
+          </p>
+          <p v-else class="hint">
+            <!-- TRANSLATORS: Hint under the switch "Keep a PDF of every response" when it is off -->
+            {{ t('formvox', 'Off, no PDF is made for this form: not for the API, webhooks or the confirmation email.') }}
+          </p>
+
           <div class="notify-recipients">
-            <span class="section-label">{{ t('Notify on new responses') }}</span>
-            <div class="chips">
+            <span :id="ids.notifyLabel" class="section-label focus-anchor" tabindex="-1" @click="dropCaret">{{ t('formvox', 'Notify on new responses') }}</span>
+            <div class="chips" role="list" :aria-labelledby="ids.notifyLabel" tabindex="-1">
               <div
                 v-for="r in notifyRecipients"
                 :key="r.type + '-' + r.id"
                 class="chip"
+                :class="{ 'chip--inactive': isCreatorChip(r) && creatorWarning }"
+                role="listitem"
               >
                 <AccountIcon v-if="r.type === 'user'" :size="14" />
                 <AccountGroupIcon v-else :size="14" />
-                <span>{{ r.displayName || r.id }}</span>
-                <button type="button" class="remove-btn" @click="removeNotifyRecipient(r)">×</button>
+                <span>{{ recipientLabel(r) }}</span>
+                <button
+                  type="button"
+                  class="remove-btn"
+                  :aria-label="removeLabel(recipientLabel(r))"
+                  @pointerdown="notePointer"
+                  @click="removeKeepingFocus($event, () => removeNotifyRecipient(r))"
+                >×</button>
               </div>
             </div>
-            <div class="search-field">
+            <p v-if="creatorWarning && notifyRecipients.some(isCreatorChip)" class="hint creator-warning">
+              {{ creatorWarning }} {{ t('formvox', 'Add someone below who should receive them.') }}
+            </p>
+            <div v-if="canEditSettings" class="search-field">
               <NcTextField
                 v-model="notifySearchTerm"
-                :label="t('Search users and groups')"
-                :placeholder="t('Type to search …')"
+                :label="t('formvox', 'Search accounts and groups')"
+                :placeholder="t('formvox', 'Type to search …')"
+                role="combobox"
+                aria-autocomplete="list"
+                autocomplete="off"
+                :aria-expanded="notifyCombo.expanded ? 'true' : 'false'"
+                :aria-controls="notifyCombo.expanded ? notifyCombo.listboxId : undefined"
+                :aria-activedescendant="notifyCombo.activeId"
+                :aria-describedby="ids.notifyLabel"
                 @input="searchNotifySharees"
+                @keydown="notifyCombo.onKeydown"
+                @focus="notifyCombo.onFocus"
+                @blur="notifyCombo.onBlur"
               />
             </div>
-            <div v-if="notifySearchResults.users.length || notifySearchResults.groups.length" class="search-results">
-              <div
-                v-for="user in notifySearchResults.users"
-                :key="'notify-user-' + user.id"
-                class="result-item"
-                @click="addNotifyRecipient({ type: 'user', id: user.id, displayName: user.displayName })"
-              >
-                <AccountIcon :size="16" />
-                <span>{{ user.displayName }}</span>
+            <div
+              v-if="notifyCombo.expanded"
+              :id="notifyCombo.listboxId"
+              class="search-results"
+              role="listbox"
+              :aria-label="t('formvox', 'Search accounts and groups')"
+              tabindex="-1"
+              @mousedown.prevent
+            >
+              <div v-if="notifySearchResults.users.length" role="group" :aria-label="t('formvox', 'Accounts')">
+                <div
+                  v-for="(user, i) in notifySearchResults.users"
+                  :id="notifyCombo.optionId(i)"
+                  :key="'notify-user-' + user.id"
+                  class="result-item"
+                  :class="{ 'result-item--active': notifyCombo.active === i }"
+                  role="option"
+                  :aria-selected="notifyCombo.active === i ? 'true' : 'false'"
+                  @click="addNotifyRecipient({ type: 'user', id: user.id, displayName: user.displayName })"
+                >
+                  <AccountIcon :size="16" />
+                  <span>{{ user.displayName }}</span>
+                </div>
               </div>
-              <div
-                v-for="group in notifySearchResults.groups"
-                :key="'notify-group-' + group.id"
-                class="result-item"
-                @click="addNotifyRecipient({ type: 'group', id: group.id, displayName: group.displayName })"
-              >
-                <AccountGroupIcon :size="16" />
-                <span>{{ group.displayName }}</span>
+              <div v-if="notifySearchResults.groups.length" role="group" :aria-label="t('formvox', 'Groups')">
+                <div
+                  v-for="(group, i) in notifySearchResults.groups"
+                  :id="notifyCombo.optionId(notifySearchResults.users.length + i)"
+                  :key="'notify-group-' + group.id"
+                  class="result-item"
+                  :class="{ 'result-item--active': notifyCombo.active === notifySearchResults.users.length + i }"
+                  role="option"
+                  :aria-selected="notifyCombo.active === notifySearchResults.users.length + i ? 'true' : 'false'"
+                  @click="addNotifyRecipient({ type: 'group', id: group.id, displayName: group.displayName })"
+                >
+                  <AccountGroupIcon :size="16" />
+                  <span>{{ group.displayName }}</span>
+                </div>
               </div>
             </div>
           </div>
@@ -144,13 +243,15 @@
             :model-value="responseSettings.limitResponses"
             @update:model-value="toggleResponseLimit"
           >
-            {{ t('Limit total responses') }}
+            {{ t('formvox', 'Limit total responses') }}
           </NcCheckboxRadioSwitch>
 
           <div v-if="responseSettings.limitResponses" class="response-limit-settings">
             <div class="limit-input-row">
-              <label>{{ t('Maximum responses') }}:</label>
+              <!-- TRANSLATORS: Label of the response limit -->
+              <label :for="ids.maxResponses">{{ t('formvox', 'Maximum responses:') }}</label>
               <input
+                :id="ids.maxResponses"
                 type="number"
                 v-model.number="responseSettings.maxResponses"
                 min="1"
@@ -160,43 +261,66 @@
               >
             </div>
             <div class="limit-input-row">
-              <label>{{ t('Message when full') }}:</label>
+              <label :for="ids.limitMessage">{{ t('formvox', 'Message when full:') }}</label>
               <NcTextField
+                :id="ids.limitMessage"
                 v-model="responseSettings.limitMessage"
-                :placeholder="t('This form has reached its response limit')"
+                label-outside
+                :placeholder="t('formvox', 'This form has reached its response limit')"
                 @update:model-value="saveResponseLimit"
               />
             </div>
             <p v-if="responseCount > 0" class="limit-status">
-              {{ t('Current responses: {current} / {max}', { current: responseCount, max: responseSettings.maxResponses }) }}
+              <!-- TRANSLATORS: {current} is the number of responses so far, {max} the limit -->
+              {{ t('formvox', 'Current responses: {current} / {max}', { current: responseCount, max: responseSettings.maxResponses }) }}
             </p>
           </div>
-        </div>
+        </fieldset>
       </div>
 
       <!-- Link Settings Section (always visible) -->
       <div v-if="shareLink" class="settings-section">
         <h3>
           <LinkIcon :size="18" />
-          {{ t('Link settings') }}
+          <!-- TRANSLATORS: Heading of the settings of the public link -->
+          {{ t('formvox', 'Link settings') }}
         </h3>
         <div class="section-content">
+          <fieldset :disabled="!canShare">
           <NcCheckboxRadioSwitch
             :model-value="linkSettings.passwordProtected"
+            :disabled="passwordEnforced && linkSettings.passwordProtected"
             @update:model-value="togglePassword"
           >
-            {{ t('Password protect') }}
+            <!-- TRANSLATORS: Switch: require a password for the public link -->
+            {{ t('formvox', 'Password protect') }}
           </NcCheckboxRadioSwitch>
+          <p v-if="passwordEnforced" class="hint">
+            {{ t('formvox', 'A password is required for public links.') }}
+          </p>
+
+          <NcNoteCard v-if="generatedPassword" type="warning" class="generated-password">
+            <p>{{ t('formvox', 'Copy this generated password now; it will not be shown again.') }}</p>
+            <div class="generated-password__value">
+              <code>{{ generatedPassword }}</code>
+              <NcButton variant="tertiary" @click="copyGeneratedPassword">
+                <template #icon>
+                  <CopyIcon :size="18" />
+                </template>
+                {{ generatedPasswordCopied ? t('formvox', 'Copied!') : t('formvox', 'Copy') }}
+              </NcButton>
+            </div>
+          </NcNoteCard>
 
           <div v-if="linkSettings.passwordProtected" class="password-field">
-            <NcTextField
+            <!-- TRANSLATORS: Label of the password field -->
+            <NcTextField :label="t('formvox', 'Password')"
               v-model="linkSettings.password"
               type="password"
-              :label="t('Password')"
-              :placeholder="t('Enter new password')"
+              :placeholder="t('formvox', 'Enter new password')"
             />
-            <NcButton type="primary" @click="savePassword">
-              {{ t('Save') }}
+            <NcButton variant="primary" @click="savePassword">
+              {{ t('formvox', 'Save') }}
             </NcButton>
           </div>
 
@@ -204,19 +328,20 @@
             :model-value="linkSettings.hasStart"
             @update:model-value="toggleLinkStart"
           >
-            {{ t('Schedule opening') }}
+            <!-- TRANSLATORS: Switch: the link only works from a set date -->
+            {{ t('formvox', 'Schedule opening') }}
           </NcCheckboxRadioSwitch>
 
           <div v-if="linkSettings.hasStart" class="expiration-fields">
             <NcDateTimePickerNative
               v-model="startDate"
               type="date"
-              :label="t('Date')"
+              :label="t('formvox', 'Date')"
             />
             <NcDateTimePickerNative
               v-model="startTime"
               type="time"
-              :label="t('Time')"
+              :label="t('formvox', 'Time')"
             />
           </div>
 
@@ -224,50 +349,77 @@
             :model-value="linkSettings.expires"
             @update:model-value="toggleLinkExpiration"
           >
-            {{ t('Set expiration') }}
+            <!-- TRANSLATORS: Switch: the link stops working after a set date -->
+            {{ t('formvox', 'Set expiration') }}
           </NcCheckboxRadioSwitch>
 
           <div v-if="linkSettings.expires" class="expiration-fields">
             <NcDateTimePickerNative
               v-model="expirationDate"
               type="date"
-              :label="t('Date')"
+              :label="t('formvox', 'Date')"
             />
             <NcDateTimePickerNative
               v-model="expirationTime"
               type="time"
-              :label="t('Time')"
+              :label="t('formvox', 'Time')"
             />
           </div>
 
+          </fieldset>
+
+          <fieldset :disabled="!canEditSettings">
           <NcCheckboxRadioSwitch
             :model-value="accessRestrictions.enabled"
             @update:model-value="toggleAccessRestrictions"
           >
-            {{ t('Restrict to specific users/groups') }}
+            {{ t('formvox', 'Restrict to specific accounts or groups') }}
           </NcCheckboxRadioSwitch>
 
           <div v-if="accessRestrictions.enabled" class="access-restrictions">
-            <p class="restriction-note">
-              {{ t('Only selected users and group members can access this form. They will need to log in.') }}
+            <p :id="ids.accessNote" class="restriction-note focus-anchor" tabindex="-1" @click="dropCaret">
+              {{ t('formvox', 'Only selected accounts and group members can access this form. They will need to log in.') }}
             </p>
 
-            <div class="search-field">
+            <div v-if="canEditSettings" class="search-field">
               <NcTextField
                 v-model="searchTerm"
-                :label="t('Search users and groups')"
-                :placeholder="t('Type to search …')"
+                :label="t('formvox', 'Search accounts and groups')"
+                :placeholder="t('formvox', 'Type to search …')"
+                role="combobox"
+                aria-autocomplete="list"
+                autocomplete="off"
+                :aria-expanded="accessCombo.expanded ? 'true' : 'false'"
+                :aria-controls="accessCombo.expanded ? accessCombo.listboxId : undefined"
+                :aria-activedescendant="accessCombo.activeId"
+                :aria-describedby="ids.accessNote"
                 @input="searchSharees"
+                @keydown="accessCombo.onKeydown"
+                @focus="accessCombo.onFocus"
+                @blur="accessCombo.onBlur"
               />
             </div>
 
-            <div v-if="searchResults.users.length || searchResults.groups.length" class="search-results">
-              <div v-if="searchResults.users.length" class="result-section">
-                <span class="section-label">{{ t('Users') }}</span>
+            <div
+              v-if="accessCombo.expanded"
+              :id="accessCombo.listboxId"
+              class="search-results"
+              role="listbox"
+              :aria-label="t('formvox', 'Search accounts and groups')"
+              tabindex="-1"
+              @mousedown.prevent
+            >
+              <div v-if="searchResults.users.length" class="result-section" role="group" :aria-labelledby="`${ids.access}-accounts`">
+                <!-- TRANSLATORS: Heading above the accounts found by a search -->
+                <span :id="`${ids.access}-accounts`" class="section-label" role="presentation">{{ t('formvox', 'Accounts') }}</span>
                 <div
-                  v-for="user in searchResults.users"
+                  v-for="(user, i) in searchResults.users"
+                  :id="accessCombo.optionId(i)"
                   :key="'user-' + user.id"
                   class="result-item"
+                  :class="{ 'result-item--active': accessCombo.active === i }"
+                  role="option"
+                  :aria-selected="accessCombo.active === i ? 'true' : 'false'"
                   @click="addUser(user)"
                 >
                   <AccountIcon :size="16" />
@@ -275,12 +427,17 @@
                 </div>
               </div>
 
-              <div v-if="searchResults.groups.length" class="result-section">
-                <span class="section-label">{{ t('Groups') }}</span>
+              <div v-if="searchResults.groups.length" class="result-section" role="group" :aria-labelledby="`${ids.access}-groups`">
+                <!-- TRANSLATORS: Heading above the groups found by a search -->
+                <span :id="`${ids.access}-groups`" class="section-label" role="presentation">{{ t('formvox', 'Groups') }}</span>
                 <div
-                  v-for="group in searchResults.groups"
+                  v-for="(group, i) in searchResults.groups"
+                  :id="accessCombo.optionId(searchResults.users.length + i)"
                   :key="'group-' + group.id"
                   class="result-item"
+                  :class="{ 'result-item--active': accessCombo.active === searchResults.users.length + i }"
+                  role="option"
+                  :aria-selected="accessCombo.active === searchResults.users.length + i ? 'true' : 'false'"
                   @click="addGroup(group)"
                 >
                   <AccountGroupIcon :size="16" />
@@ -290,52 +447,76 @@
             </div>
 
             <div v-if="accessRestrictions.users.length" class="selected-items">
-              <span class="section-label">{{ t('Allowed users') }}</span>
-              <div class="chips">
+              <!-- TRANSLATORS: Heading above the accounts that may fill in the form -->
+              <span :id="`${ids.access}-allowed-users`" class="section-label">{{ t('formvox', 'Allowed accounts') }}</span>
+              <div class="chips" role="list" :aria-labelledby="`${ids.access}-allowed-users`" tabindex="-1">
                 <div
                   v-for="user in accessRestrictions.users"
                   :key="'selected-user-' + user.id"
                   class="chip"
+                  role="listitem"
                 >
                   <AccountIcon :size="14" />
                   <span>{{ user.displayName }}</span>
-                  <button type="button" class="remove-btn" @click="removeUser(user.id)">×</button>
+                  <button
+                    type="button"
+                    class="remove-btn"
+                    :aria-label="removeLabel(user.displayName || user.id)"
+                    @pointerdown="notePointer"
+                    @click="removeKeepingFocus($event, () => removeUser(user.id))"
+                  >×</button>
                 </div>
               </div>
             </div>
 
             <div v-if="accessRestrictions.groups.length" class="selected-items">
-              <span class="section-label">{{ t('Allowed groups') }}</span>
-              <div class="chips">
+              <!-- TRANSLATORS: Heading above the groups that may fill in the form -->
+              <span :id="`${ids.access}-allowed-groups`" class="section-label">{{ t('formvox', 'Allowed groups') }}</span>
+              <div class="chips" role="list" :aria-labelledby="`${ids.access}-allowed-groups`" tabindex="-1">
                 <div
                   v-for="group in accessRestrictions.groups"
                   :key="'selected-group-' + group.id"
                   class="chip"
+                  role="listitem"
                 >
                   <AccountGroupIcon :size="14" />
                   <span>{{ group.displayName }}</span>
-                  <button type="button" class="remove-btn" @click="removeGroup(group.id)">×</button>
+                  <button
+                    type="button"
+                    class="remove-btn"
+                    :aria-label="removeLabel(group.displayName || group.id)"
+                    @pointerdown="notePointer"
+                    @click="removeKeepingFocus($event, () => removeGroup(group.id))"
+                  >×</button>
                 </div>
               </div>
             </div>
           </div>
 
-          <div class="delete-link-section">
-            <NcButton type="tertiary" @click="replaceShareLink">
-              {{ t('Replace with a new link') }}
+          </fieldset>
+
+          <fieldset v-if="canShare" class="delete-link-section">
+            <NcButton variant="tertiary" @click="replaceShareLink">
+              {{ t('formvox', 'Replace with a new link') }}
             </NcButton>
-            <NcButton type="tertiary" @click="deleteShareLink">
-              {{ t('Delete response link') }}
+            <NcButton variant="tertiary" @click="deleteShareLink">
+              {{ t('formvox', 'Delete response link') }}
             </NcButton>
-          </div>
+          </fieldset>
         </div>
       </div>
 
       <!-- Advanced Section (collapsible) -->
       <div v-if="shareLink" class="collapsible-section">
-        <button type="button" class="section-toggle" @click="showAdvanced = !showAdvanced">
+        <button
+          type="button"
+          class="section-toggle"
+          :aria-expanded="showAdvanced ? 'true' : 'false'"
+          @click="showAdvanced = !showAdvanced"
+        >
           <CogIcon :size="18" />
-          <span>{{ t('Advanced') }}</span>
+          <!-- TRANSLATORS: Heading of a collapsed section with more settings -->
+          <span>{{ t('formvox', 'Advanced') }}</span>
           <ChevronDownIcon :size="20" :class="{ rotated: showAdvanced }" />
         </button>
         <div v-if="showAdvanced" class="section-content advanced-content">
@@ -343,66 +524,75 @@
           <div class="advanced-subsection">
             <h4>
               <CodeIcon :size="16" />
-              {{ t('Embed code') }}
+              <!-- TRANSLATORS: Heading: HTML code to put the form on another website -->
+              {{ t('formvox', 'Embed code') }}
             </h4>
             <p class="embed-description">
-              {{ t('Copy this code to embed the form in your website, SharePoint, or intranet.') }}
+              {{ t('formvox', 'Copy this code to embed the form in your website, SharePoint, or intranet.') }}
             </p>
 
             <div class="embed-options">
               <label class="embed-option">
                 <input type="checkbox" v-model="embedOptions.responsive">
-                {{ t('Responsive width') }}
+                <!-- TRANSLATORS: Checkbox: the embedded form adapts to the page width -->
+                {{ t('formvox', 'Responsive width') }}
               </label>
               <label v-if="!embedOptions.responsive" class="embed-option">
-                {{ t('Width') }}:
+                <!-- TRANSLATORS: Label; a number in pixels follows -->
+                {{ t('formvox', 'Width:') }}
                 <input type="number" v-model.number="embedOptions.width" min="300" max="1200" class="size-input"> px
               </label>
               <label class="embed-option">
-                {{ t('Height') }}:
+                <!-- TRANSLATORS: Label; a number in pixels follows -->
+                {{ t('formvox', 'Height:') }}
                 <input type="number" v-model.number="embedOptions.height" min="400" max="2000" class="size-input"> px
               </label>
             </div>
 
             <div class="embed-code-container">
-              <code class="embed-code">{{ embedCode }}</code>
-              <NcButton type="tertiary" @click="copyEmbedCode">
+              <code class="embed-code">{{ embedCode() }}</code>
+              <!-- TRANSLATORS: Accessible name of the Copy button next to the embed code; keep the word you use for "Copy" -->
+              <NcButton variant="tertiary" :aria-label="!embedCopied ? t('formvox', 'Copy embed code') : t('formvox', 'Copied!')" @click="copyEmbedCode">
                 <template #icon>
                   <CopyIcon :size="20" />
                 </template>
-                {{ embedCopied ? t('Copied!') : t('Copy') }}
+                {{ embedCopied ? t('formvox', 'Copied!') : t('formvox', 'Copy') }}
               </NcButton>
             </div>
           </div>
 
-          <!-- API & Webhooks -->
+          <!-- API & Webhooks: visible to everyone, managed with full rights -->
           <div class="advanced-subsection">
             <h4>
               <ApiIcon :size="16" />
-              {{ t('API & Webhooks') }}
+              {{ t('formvox', 'API and webhooks') }}
             </h4>
-            <IntegrationSettings :file-id="fileId" :form="form" />
+            <IntegrationSettings :file-id="fileId" :form="form" :can-manage="canShare" />
           </div>
 
           <!-- Responses -->
           <div v-if="responseCount > 0" class="advanced-subsection">
             <h4>
               <ChartIcon :size="16" />
-              {{ t('Responses') }} ({{ responseCount }})
+              <!-- TRANSLATORS: Heading; {count} is the number of responses -->
+              {{ t('formvox', 'Responses ({count})', { count: responseCount }) }}
             </h4>
             <p class="response-count">
-              {{ t('{count} responses collected', { count: responseCount }) }}
+              <!-- TRANSLATORS: %n is the number of responses -->
+              {{ n('formvox', '%n response collected', '%n responses collected', responseCount) }}
             </p>
-            <NcButton type="error" @click="confirmDeleteResponses">
-              {{ t('Delete all responses') }}
+            <NcButton variant="error" :disabled="!canEditSettings" @click="confirmDeleteResponses">
+              {{ t('formvox', 'Delete all responses') }}
             </NcButton>
           </div>
         </div>
       </div>
 
-      <div class="actions">
+      <p class="share-status" role="status">{{ announcement }}</p>
+
+      <div class="share-dialog__actions">
         <NcButton @click="$emit('close')">
-          {{ t('Done') }}
+          {{ t('formvox', 'Done') }}
         </NcButton>
       </div>
     </div>
@@ -410,8 +600,11 @@
 </template>
 
 <script>
-import { t } from '@/utils/l10n';
-import { ref, reactive, computed, watch, onMounted, nextTick } from 'vue';
+import { t, n } from '@/utils/l10n';
+import { isGeneratedEmail } from '@/utils/respondentEmail';
+import { confirmsToAccount } from '@/utils/formLogic';
+import { ref, reactive, computed, watch, onMounted, nextTick, useId } from 'vue';
+import { useComboboxList } from '@/composables/useComboboxList';
 import { v4 as uuidv4 } from 'uuid';
 import QRCode from 'qrcode';
 import {
@@ -421,6 +614,7 @@ import {
   NcTextArea,
   NcCheckboxRadioSwitch,
   NcDateTimePickerNative,
+  NcNoteCard,
 } from '@nextcloud/vue';
 import { generateUrl } from '@nextcloud/router';
 import axios from '@nextcloud/axios';
@@ -441,6 +635,7 @@ export default {
   name: 'ShareDialog',
   components: {
     NcModal,
+    NcNoteCard,
     NcButton,
     NcTextField,
     NcTextArea,
@@ -467,17 +662,55 @@ export default {
       type: Object,
       required: true,
     },
+    // Full rights: the link, its password and dates, API keys and webhooks.
     canShare: {
       type: Boolean,
       default: true,
     },
+    // Edit rights: response settings, notifications and who may answer.
+    canEditSettings: {
+      type: Boolean,
+      default: true,
+    },
+    // Nextcloud requires a password on public links for this user.
+    passwordEnforced: {
+      type: Boolean,
+      default: false,
+    },
   },
   emits: ['close', 'responsesDeleted'],
   setup(props, { emit }) {
+    const uid = `formvox-share-${useId()}`;
+    const ids = {
+      linkHeading: `${uid}-link-heading`,
+      notifyLabel: `${uid}-notify-label`,
+      access: `${uid}-access`,
+      accessNote: `${uid}-access-note`,
+      maxResponses: `${uid}-max-responses`,
+      limitMessage: `${uid}-limit-message`,
+    };
+    // Vue escapes what it binds; @nextcloud/l10n's own escaping would read O'Brien as O&#39;Brien.
+    const RAW = { escape: false, sanitize: false };
+
+    // Read out by a screen reader; emptied first so the same text twice is still heard.
+    const announcement = ref('');
+    const announce = (text) => {
+      announcement.value = '';
+      nextTick(() => {
+        announcement.value = text;
+      });
+    };
+    // TRANSLATORS: Read out by a screen reader after an account or group is added in the share dialog; {name} is the account or group
+    const announceAdded = (name) => announce(t('formvox', '{name} added', { name }, undefined, RAW));
+    // TRANSLATORS: Accessible name of the × on an account or group chosen in the share dialog; {name} is the account or group
+    const removeLabel = (name) => t('formvox', 'Remove {name}', { name }, undefined, RAW);
+
     const shareLink = ref(null);
     const shareToken = ref(null);
     const copied = ref(false);
     const creatingLink = ref(false);
+    const generatedPassword = ref(null);
+    const generatedPasswordCopied = ref(false);
     const linkInput = ref(null);
     const responseCount = ref(props.form._index?.response_count || 0);
 
@@ -581,21 +814,71 @@ export default {
     const notifySearchTerm = ref('');
     const notifySearchResults = reactive({ users: [], groups: [] });
     const currentUserId = window.OC?.currentUser || '';
-    const currentUserDisplayName = window.OC?.getCurrentUser?.()?.displayName || currentUserId;
 
-    // Build initial recipients list: include owner if notify_owner is enabled
-    const initialRecipients = (props.form.settings?.notify_recipients || []).map(r => ({
+    // The form's creator and whether they still receive notifications, as the
+    // server decides it (FormCreatorService). Loaded when the dialog opens —
+    // never assumed to be whoever is looking (#146).
+    const creator = ref(null);
+    const isCreatorChip = (r) => r.type === 'user' && !!creator.value?.id && r.id === creator.value.id;
+
+    const notifyRecipients = reactive((props.form.settings?.notify_recipients || []).map(r => ({
       type: r.type,
       id: r.id,
       displayName: r.displayName || r.id,
-    }));
-    // Add current user (owner) if notify_owner is true and not already in the list
-    if ((props.form.settings?.notify_owner ?? true) !== false && currentUserId) {
-      if (!initialRecipients.find(r => r.type === 'user' && r.id === currentUserId)) {
-        initialRecipients.unshift({ type: 'user', id: currentUserId, displayName: currentUserDisplayName + ' (' + t('you') + ')' });
+    })));
+
+    const loadCreator = async () => {
+      try {
+        const response = await axios.get(
+          generateUrl('/apps/formvox/api/form/{fileId}/creator', { fileId: props.fileId })
+        );
+        creator.value = response.data?.id ? response.data : null;
+      } catch (error) {
+        console.error('Failed to load the form creator:', error);
+        return;
       }
-    }
-    const notifyRecipients = reactive(initialRecipients);
+      if (creator.value && (props.form.settings?.notify_owner ?? true) !== false
+        && !notifyRecipients.some(isCreatorChip)) {
+        notifyRecipients.unshift({
+          type: 'user',
+          id: creator.value.id,
+          displayName: creator.value.displayName || creator.value.id,
+        });
+      }
+    };
+
+    const recipientLabel = (r) => {
+      const name = r.displayName || r.id;
+      if (isCreatorChip(r)) {
+        return r.id === currentUserId
+          ? t('formvox', '{name} (creator, you)', { name }, undefined, RAW)
+          : t('formvox', '{name} (creator)', { name }, undefined, RAW);
+      }
+      if (r.type === 'user' && r.id === currentUserId) {
+        // TRANSLATORS: {name} is the name of the person looking at the dialog
+        return t('formvox', '{name} (you)', { name }, undefined, RAW);
+      }
+      return name;
+    };
+
+    // Why the creator, although listed, does not receive notifications.
+    const creatorWarning = computed(() => {
+      const c = creator.value;
+      if (!c || c.status === 'ok') {
+        return '';
+      }
+      const name = c.displayName || c.id;
+      switch (c.status) {
+        case 'no_access':
+          return t('formvox', '{name} can no longer open this form and does not receive notifications.', { name });
+        case 'disabled':
+          return t('formvox', 'The account of {name} is disabled and does not receive notifications.', { name });
+        case 'deleted':
+          return t('formvox', 'The account of {name} no longer exists and does not receive notifications.', { name });
+        default:
+          return '';
+      }
+    });
 
     // Response settings state
     const responseSettings = reactive({
@@ -608,7 +891,14 @@ export default {
       sendConfirmationEmail: props.form.settings?.sendConfirmationEmail ?? false,
       confirmationEmailSubject: props.form.settings?.confirmationEmailSubject || '',
       confirmationEmailBody: props.form.settings?.confirmationEmailBody || '',
+      confirmationEmailPdf: props.form.settings?.confirmationEmailPdf ?? false,
+      keepResponsePdf: props.form.settings?.keepResponsePdf ?? false,
     });
+
+    // The page's and server's rule on the switches as they stand, so the hints follow a toggle at once.
+    const confirmsAtAccount = computed(() => confirmsToAccount({
+      settings: { sendConfirmationEmail: responseSettings.sendConfirmationEmail, anonymous: responseSettings.allowAnonymous },
+    }));
 
     // Access restrictions state
     const accessRestrictions = reactive({
@@ -616,6 +906,8 @@ export default {
       users: [],
       groups: [],
     });
+    // As the server decides (FormLogic::isRestricted): accounts or groups chosen, not just the switch on.
+    const restricted = computed(() => accessRestrictions.users.length > 0 || accessRestrictions.groups.length > 0);
     const searchTerm = ref('');
     const searchResults = reactive({ users: [], groups: [] });
     let searchTimeout = null;
@@ -628,23 +920,9 @@ export default {
           const baseUrl = window.location.origin;
           shareLink.value = `${baseUrl}${generateUrl('/apps/formvox/public/{fileId}/{token}', { fileId: props.fileId, token: shareToken.value })}`;
 
-          // Load password setting (check hash since plaintext is removed after save)
-          if (props.form.settings.share_password_hash) {
-            linkSettings.passwordProtected = true;
-            linkSettings.password = '********'; // Don't show actual password
-          }
-
-          // Load expiration setting
-          if (props.form.settings.share_expires_at) {
-            linkSettings.expires = true;
-            linkSettings.expiresAt = new Date(props.form.settings.share_expires_at);
-          }
-
-          // Load scheduled opening setting
-          if (props.form.settings.share_starts_at) {
-            linkSettings.hasStart = true;
-            linkSettings.startsAt = new Date(props.form.settings.share_starts_at);
-          }
+          // The server only says whether a password is set; the field stays empty until a new one is typed.
+          linkSettings.password = '';
+          showStoredLinkSettings();
         }
       } catch (error) {
         console.error('Error loading shares:', error);
@@ -709,12 +987,31 @@ export default {
         // Update local form object
         props.form.settings.public_token = token;
 
-        showSuccess(t('Response link created'));
+        // Where a password is required the server generates one and returns it this once.
+        if (response.data?.generatedSharePassword) {
+          generatedPassword.value = response.data.generatedSharePassword;
+          linkSettings.passwordProtected = true;
+          props.form.settings.has_share_password = true;
+        }
+
+        showSuccess(t('formvox', 'Response link created'));
       } catch (error) {
-        showError(t('Failed to create response link'));
+        showError(error.response?.data?.error || t('formvox', 'Failed to create response link'));
         console.error(error);
       } finally {
         creatingLink.value = false;
+      }
+    };
+
+    const copyGeneratedPassword = async () => {
+      try {
+        await navigator.clipboard.writeText(generatedPassword.value);
+        generatedPasswordCopied.value = true;
+        setTimeout(() => {
+          generatedPasswordCopied.value = false;
+        }, 2000);
+      } catch (error) {
+        showError(t('formvox', 'Failed to copy'));
       }
     };
 
@@ -757,12 +1054,12 @@ export default {
       try {
         await navigator.clipboard.writeText(embedCode());
         embedCopied.value = true;
-        showSuccess(t('Embed code copied to clipboard'));
+        showSuccess(t('formvox', 'Embed code copied to clipboard'));
         setTimeout(() => {
           embedCopied.value = false;
         }, 2000);
       } catch (error) {
-        showError(t('Failed to copy embed code'));
+        showError(t('formvox', 'Failed to copy embed code'));
       }
     };
 
@@ -770,13 +1067,13 @@ export default {
       linkSettings.passwordProtected = enabled;
       if (!enabled) {
         linkSettings.password = '';
-        saveLinkSettings();
+        saveLinkSettings(null);
       }
     };
 
     const savePassword = () => {
       if (linkSettings.password) {
-        saveLinkSettings();
+        saveLinkSettings(linkSettings.password);
       }
     };
 
@@ -805,31 +1102,25 @@ export default {
       saveLinkSettings();
     };
 
-    const saveLinkSettings = async () => {
+    // As stored, also after a save that failed: a switch never shows what was not saved.
+    const showStoredLinkSettings = () => {
+      const settings = props.form.settings || {};
+      linkSettings.passwordProtected = !!settings.has_share_password;
+      linkSettings.expires = !!settings.share_expires_at;
+      linkSettings.expiresAt = settings.share_expires_at ? new Date(settings.share_expires_at) : null;
+      linkSettings.hasStart = !!settings.share_starts_at;
+      linkSettings.startsAt = settings.share_starts_at ? new Date(settings.share_starts_at) : null;
+    };
+
+    // The server keeps the other settings; the password only goes along when it is set or removed on purpose.
+    const saveLinkSettings = async (newPassword = undefined) => {
       try {
         const settings = {
-          ...props.form.settings,
+          share_expires_at: linkSettings.expires && linkSettings.expiresAt ? linkSettings.expiresAt.toISOString() : null,
+          share_starts_at: linkSettings.hasStart && linkSettings.startsAt ? linkSettings.startsAt.toISOString() : null,
         };
-
-        // Update password
-        if (linkSettings.passwordProtected && linkSettings.password) {
-          settings.share_password = linkSettings.password;
-        } else {
-          settings.share_password = null;
-        }
-
-        // Update expiration
-        if (linkSettings.expires && linkSettings.expiresAt) {
-          settings.share_expires_at = linkSettings.expiresAt.toISOString();
-        } else {
-          settings.share_expires_at = null;
-        }
-
-        // Update start date
-        if (linkSettings.hasStart && linkSettings.startsAt) {
-          settings.share_starts_at = linkSettings.startsAt.toISOString();
-        } else {
-          settings.share_starts_at = null;
+        if (newPassword !== undefined) {
+          settings.share_password = newPassword;
         }
 
         await axios.put(
@@ -837,14 +1128,20 @@ export default {
           { settings }
         );
 
-        // Update local form object
-        props.form.settings.share_password = settings.share_password;
         props.form.settings.share_expires_at = settings.share_expires_at;
         props.form.settings.share_starts_at = settings.share_starts_at;
+        if (newPassword !== undefined) {
+          props.form.settings.has_share_password = !!newPassword;
+          linkSettings.password = '';
+          generatedPassword.value = null;
+        }
 
-        showSuccess(t('Settings saved'));
+        // TRANSLATORS: Confirmation message
+        showSuccess(t('formvox', 'Settings saved'));
       } catch (error) {
-        showError(t('Failed to save settings'));
+        // Nextcloud's own reason when it refuses a password, e.g. too short or required.
+        showError(error.response?.data?.error || t('formvox', 'Failed to save settings'));
+        showStoredLinkSettings();
         console.error(error);
       }
     };
@@ -853,7 +1150,7 @@ export default {
     // loses access, so this is confirmed and never happens as a side effect of
     // saving the form (#135).
     const replaceShareLink = async () => {
-      if (!confirm(t('Replace this link with a new one? The current link will stop working immediately, and anyone who still has it will no longer be able to open the form.'))) {
+      if (!confirm(t('formvox', 'Replace this link with a new one? The current link will stop working immediately, and anyone who still has it will no longer be able to open the form.'))) {
         return;
       }
 
@@ -873,15 +1170,15 @@ export default {
         props.form.settings.public_token = token;
         generateQr();
 
-        showSuccess(t('New response link created — the previous link no longer works'));
+        showSuccess(t('formvox', 'New response link created — the previous link no longer works'));
       } catch (error) {
-        showError(t('Failed to replace response link'));
+        showError(t('formvox', 'Failed to replace response link'));
         console.error(error);
       }
     };
 
     const deleteShareLink = async () => {
-      if (!confirm(t('Are you sure you want to delete this link? Anyone with this link will no longer be able to submit responses.'))) {
+      if (!confirm(t('formvox', 'Are you sure you want to delete this link? Anyone with this link will no longer be able to submit responses.'))) {
         return;
       }
 
@@ -911,19 +1208,19 @@ export default {
 
         // Update local form object
         props.form.settings.public_token = null;
-        delete props.form.settings.share_password_hash;
+        props.form.settings.has_share_password = false;
         props.form.settings.share_expires_at = null;
         props.form.settings.share_starts_at = null;
 
-        showSuccess(t('Response link deleted'));
+        showSuccess(t('formvox', 'Response link deleted'));
       } catch (error) {
-        showError(t('Failed to delete response link'));
+        showError(t('formvox', 'Failed to delete response link'));
         console.error(error);
       }
     };
 
     const confirmDeleteResponses = async () => {
-      if (!confirm(t('Are you sure you want to delete ALL responses? This action cannot be undone.'))) {
+      if (!confirm(t('formvox', 'Are you sure you want to delete ALL responses? This action cannot be undone.'))) {
         return;
       }
 
@@ -935,9 +1232,9 @@ export default {
         responseCount.value = 0;
         emit('responsesDeleted');
 
-        showSuccess(t('All responses deleted'));
+        showSuccess(t('formvox', 'All responses deleted'));
       } catch (error) {
-        showError(t('Failed to delete responses'));
+        showError(t('formvox', 'Failed to delete responses'));
         console.error(error);
       }
     };
@@ -986,6 +1283,7 @@ export default {
       searchTerm.value = '';
       searchResults.users = [];
       searchResults.groups = [];
+      announceAdded(user.displayName || user.id);
     };
 
     const addGroup = (group) => {
@@ -996,6 +1294,59 @@ export default {
       searchTerm.value = '';
       searchResults.users = [];
       searchResults.groups = [];
+      announceAdded(group.displayName || group.id);
+    };
+
+    const accessCombo = reactive(useComboboxList({
+      id: `${uid}-access-search`,
+      options: computed(() => [
+        ...searchResults.users.map(item => ({ type: 'user', item })),
+        ...searchResults.groups.map(item => ({ type: 'group', item })),
+      ]),
+      term: searchTerm,
+      choose: (option) => (option.type === 'user' ? addUser(option.item) : addGroup(option.item)),
+    }));
+
+    // Only the pointerdown tells a tap for sure: WebKit's click after one says mouse.
+    let pressedWith = '';
+    const notePointer = (event) => {
+      pressedWith = event.pointerType;
+    };
+
+    // Firefox starts Tab from a click's caret, not from the focused anchor, and from inside one it leaves the dialog.
+    const dropCaret = () => {
+      const selection = document.getSelection();
+      if (selection?.isCollapsed) {
+        selection.removeAllRanges();
+      }
+    };
+
+    // The removed chip takes its focused button along; keep the keyboard here instead of at the dialog top.
+    const removeKeepingFocus = (event, remove) => {
+      const button = event.currentTarget;
+      const section = button.closest('.notify-recipients, .access-restrictions');
+      const byKeyboard = document.activeElement === button && button.matches(':focus-visible');
+      const pointer = pressedWith || event.pointerType;
+      pressedWith = '';
+      const buttons = [...section.querySelectorAll('.remove-btn')];
+      const index = buttons.indexOf(button);
+      const list = button.closest('[role="list"]');
+      let target;
+      if (byKeyboard) {
+        target = buttons[index + 1] || buttons[index - 1] || section.querySelector('.search-field input');
+      } else if (pointer === 'touch' || pointer === 'pen') {
+        // A tap stays out of text fields, or a phone opens its keyboard on every ×.
+        target = list.querySelectorAll('[role="listitem"]').length > 1 ? list : section.querySelector('.focus-anchor');
+      } else {
+        target = section.querySelector('.search-field input');
+      }
+      // Off the button before it goes, or focus-trap sends the focus to the link field and scrolls up.
+      target?.focus({ preventScroll: true });
+      remove();
+      if (byKeyboard) {
+        // Scroll only as far as the shifted chips pushed the keyboard's target out of view.
+        nextTick(() => target?.scrollIntoView({ block: 'nearest' }));
+      }
     };
 
     const removeUser = (userId) => {
@@ -1024,9 +1375,9 @@ export default {
         props.form.settings.allowed_users = settings.allowed_users;
         props.form.settings.allowed_groups = settings.allowed_groups;
 
-        showSuccess(t('Access restrictions saved'));
+        showSuccess(t('formvox', 'Access restrictions saved'));
       } catch (error) {
-        showError(t('Failed to save access restrictions'));
+        showError(t('formvox', 'Failed to save access restrictions'));
         console.error(error);
       }
     };
@@ -1063,7 +1414,18 @@ export default {
       notifySearchTerm.value = '';
       notifySearchResults.users = [];
       notifySearchResults.groups = [];
+      announceAdded(recipientLabel(recipient));
     };
+
+    const notifyCombo = reactive(useComboboxList({
+      id: `${uid}-notify-search`,
+      options: computed(() => [
+        ...notifySearchResults.users.map(u => ({ type: 'user', id: u.id, displayName: u.displayName })),
+        ...notifySearchResults.groups.map(g => ({ type: 'group', id: g.id, displayName: g.displayName })),
+      ]),
+      term: notifySearchTerm,
+      choose: addNotifyRecipient,
+    }));
 
     const removeNotifyRecipient = (recipient) => {
       const idx = notifyRecipients.findIndex(r => r.type === recipient.type && r.id === recipient.id);
@@ -1075,25 +1437,30 @@ export default {
 
     const saveNotifyRecipients = async () => {
       try {
-        // Filter out the owner from the stored recipients (owner is tracked via notify_owner)
+        // The creator is tracked via notify_owner, everyone else — including
+        // a team member who adds themselves — as a stored recipient.
         const otherRecipients = notifyRecipients
-          .filter(r => !(r.type === 'user' && r.id === currentUserId))
+          .filter(r => !isCreatorChip(r))
           .map(r => ({ type: r.type, id: r.id, displayName: r.displayName }));
-        const ownerInList = notifyRecipients.some(r => r.type === 'user' && r.id === currentUserId);
+        // Without a known creator there is no creator chip to read it from,
+        // so keep whatever is stored.
+        const notifyOwner = creator.value
+          ? notifyRecipients.some(isCreatorChip)
+          : (props.form.settings?.notify_owner ?? true) !== false;
 
         const settings = {
           ...props.form.settings,
-          notify_owner: ownerInList,
+          notify_owner: notifyOwner,
           notify_recipients: otherRecipients,
         };
         await axios.put(
           generateUrl('/apps/formvox/api/form/{fileId}', { fileId: props.fileId }),
           { settings }
         );
-        props.form.settings.notify_owner = ownerInList;
+        props.form.settings.notify_owner = notifyOwner;
         props.form.settings.notify_recipients = otherRecipients;
       } catch (error) {
-        showError(t('Failed to save notification recipients'));
+        showError(t('formvox', 'Failed to save notification recipients'));
         console.error(error);
       }
     };
@@ -1115,6 +1482,8 @@ export default {
         sendConfirmationEmail: 'sendConfirmationEmail',
         confirmationEmailSubject: 'confirmationEmailSubject',
         confirmationEmailBody: 'confirmationEmailBody',
+        confirmationEmailPdf: 'confirmationEmailPdf',
+        keepResponsePdf: 'keepResponsePdf',
       };
       if (keyMap[key]) {
         responseSettings[keyMap[key]] = value;
@@ -1132,9 +1501,9 @@ export default {
         );
 
         props.form.settings[key] = value;
-        showSuccess(t('Settings saved'));
+        showSuccess(t('formvox', 'Settings saved'));
       } catch (error) {
-        showError(t('Failed to save settings'));
+        showError(t('formvox', 'Failed to save settings'));
         console.error(error);
       }
     };
@@ -1145,11 +1514,15 @@ export default {
     // question if any responses were already captured against it and only clear
     // the flag, so those email answers keep a matching column (#103, #143); it
     // is deleted only when the form has no responses yet and nothing can be
-    // orphaned.
+    // orphaned. Enabling again flags such a kept question rather than adding one.
     const toggleConfirmationEmail = async (enabled) => {
       responseSettings.sendConfirmationEmail = !!enabled;
       try {
         const questions = Array.isArray(props.form.questions) ? [...props.form.questions] : [];
+        // Changed as copies, so a save that fails leaves the form as it was.
+        const flag = (question, on) => {
+          questions[questions.indexOf(question)] = { ...question, useAsRespondentEmail: on };
+        };
         const existing = questions.find(q => q.useAsRespondentEmail);
         // On a multi-page form the respond view renders strictly from each
         // page's question-id list, so the auto-generated question must be
@@ -1161,19 +1534,20 @@ export default {
           : null;
 
         if (enabled) {
-          if (!existing) {
+          const kept = existing || questions.find(isGeneratedEmail);
+          if (!kept) {
             const newQuestion = {
               id: 'q' + uuidv4().split('-')[0],
               type: 'text',
-              question: t('Your email address'),
-              description: t('We will send you a confirmation when you submit this form.'),
+              question: t('formvox', 'Your email address'),
+              description: t('formvox', 'We will send you a confirmation when you submit this form.'),
               required: true,
               options: [],
               showIf: null,
               validation: {
                 type: 'email',
                 pattern: '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$',
-                errorMessage: t('Please enter a valid email address'),
+                errorMessage: t('formvox', 'Please enter a valid email address'),
               },
               useAsRespondentEmail: true,
               // Hidden from the editor — the respond view still renders it.
@@ -1186,7 +1560,7 @@ export default {
               pages[pages.length - 1].questions.push(newQuestion.id);
             }
           } else {
-            existing.useAsRespondentEmail = true;
+            flag(kept, true);
           }
         } else if (existing) {
           // On disable, deleting the auto-generated email question would orphan
@@ -1210,7 +1584,7 @@ export default {
               }
             }
           } else {
-            existing.useAsRespondentEmail = false;
+            flag(existing, false);
           }
         }
 
@@ -1225,10 +1599,10 @@ export default {
         props.form.settings.sendConfirmationEmail = !!enabled;
         props.form.questions = questions;
         if (pages) props.form.pages = pages;
-        showSuccess(t('Settings saved'));
+        showSuccess(t('formvox', 'Settings saved'));
       } catch (error) {
         responseSettings.sendConfirmationEmail = !enabled;
-        showError(t('Failed to save settings'));
+        showError(t('formvox', 'Failed to save settings'));
         console.error(error);
       }
     };
@@ -1253,9 +1627,9 @@ export default {
 
         props.form.settings.max_responses = settings.max_responses;
         props.form.settings.limit_message = settings.limit_message;
-        showSuccess(t('Settings saved'));
+        showSuccess(t('formvox', 'Settings saved'));
       } catch (error) {
-        showError(t('Failed to save settings'));
+        showError(t('formvox', 'Failed to save settings'));
         console.error(error);
       }
     };
@@ -1263,6 +1637,7 @@ export default {
     onMounted(async () => {
       await loadExistingShare();
       loadAccessRestrictions();
+      loadCreator();
       generateQr();
     });
 
@@ -1289,6 +1664,9 @@ export default {
       downloadQr,
       createShareLink,
       copyLink,
+      generatedPassword,
+      generatedPasswordCopied,
+      copyGeneratedPassword,
       copyEmbedCode,
       togglePassword,
       toggleLinkExpiration,
@@ -1305,21 +1683,42 @@ export default {
       removeGroup,
       updateResponseSetting,
       toggleConfirmationEmail,
+      confirmsAtAccount,
+      restricted,
       toggleResponseLimit,
       saveResponseLimit,
       notifySearchTerm,
       notifySearchResults,
       notifyRecipients,
+      creator,
+      creatorWarning,
+      isCreatorChip,
+      recipientLabel,
       searchNotifySharees,
       addNotifyRecipient,
       removeNotifyRecipient,
+      ids,
+      announcement,
+      notifyCombo,
+      accessCombo,
+      removeKeepingFocus,
+      notePointer,
+      dropCaret,
+      removeLabel,
       t,
+      n,
     };
   },
 };
 </script>
 
 <style scoped lang="scss">
+// The ring NcButton and Nextcloud's own fields show; core styles leave plain inputs only a white shadow.
+@mixin focus-ring {
+  outline: 2px solid var(--color-main-text);
+  box-shadow: 0 0 0 4px var(--color-main-background);
+}
+
 .expiration-fields {
   display: flex;
   gap: 12px;
@@ -1332,7 +1731,8 @@ export default {
 
 .share-dialog {
   padding: 20px;
-  min-width: 450px;
+  // Holds the screen-reader status, which would otherwise stretch NcModal's outer scroller.
+  position: relative;
 
   h2 {
     margin: 0 0 8px;
@@ -1341,6 +1741,30 @@ export default {
   .share-description {
     color: var(--color-text-maxcontrast);
     margin: 0 0 24px;
+  }
+
+  .generated-password__value {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+
+    code {
+      user-select: all;
+    }
+  }
+
+  .share-readonly-note {
+    margin: -16px 0 24px;
+    color: var(--color-text-maxcontrast);
+  }
+
+  // Groups controls so one `disabled` covers them all; no visual box of its own.
+  fieldset {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
   }
 
   h3 {
@@ -1364,6 +1788,10 @@ export default {
       border-radius: var(--border-radius);
       background: var(--color-background-hover);
       font-size: 14px;
+
+      &:focus-visible {
+        @include focus-ring;
+      }
     }
   }
 
@@ -1468,6 +1896,10 @@ export default {
       border: 1px solid var(--color-border);
       border-radius: var(--border-radius);
       font-size: 14px;
+    }
+
+    input:focus-visible {
+      @include focus-ring;
     }
   }
 }
@@ -1588,7 +2020,19 @@ export default {
   }
 }
 
-.actions {
+// Only for screen readers.
+.share-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.share-dialog__actions {
   display: flex;
   justify-content: flex-end;
   padding-top: 20px;
@@ -1618,6 +2062,10 @@ export default {
       border: 1px solid var(--color-border);
       border-radius: var(--border-radius);
       font-size: 14px;
+
+      &:focus-visible {
+        @include focus-ring;
+      }
     }
 
     :deep(.input-field) {
@@ -1680,6 +2128,13 @@ export default {
 
     &:hover {
       background: var(--color-background-hover);
+    }
+
+    // The arrow keys' result; the real focus stays in the search field.
+    &--active {
+      background: var(--color-background-hover);
+      outline: 2px solid var(--color-main-text);
+      outline-offset: -2px;
     }
   }
 
@@ -1757,6 +2212,11 @@ export default {
     border-radius: var(--border-radius-pill);
     font-size: 13px;
 
+    &--inactive span {
+      text-decoration: line-through;
+      color: var(--color-text-maxcontrast);
+    }
+
     .remove-btn {
       background: none;
       border: none;
@@ -1771,6 +2231,12 @@ export default {
         color: var(--color-error);
       }
     }
+  }
+
+  .creator-warning {
+    display: block;
+    margin: -4px 0 10px;
+    color: var(--color-warning-text, var(--color-warning));
   }
 
   .search-field {
@@ -1794,6 +2260,13 @@ export default {
 
     &:hover {
       background: var(--color-background-hover);
+    }
+
+    // The arrow keys' result; the real focus stays in the search field.
+    &--active {
+      background: var(--color-background-hover);
+      outline: 2px solid var(--color-main-text);
+      outline-offset: -2px;
     }
   }
 }

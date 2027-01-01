@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace OCA\FormVox\Service;
 
+use OCA\FormVox\Exception\ClientErrorException;
+use OCP\IL10N;
 use OCP\Security\ISecureRandom;
 use Psr\Log\LoggerInterface;
 
@@ -11,12 +13,17 @@ use Psr\Log\LoggerInterface;
  * Service for importing Microsoft Forms into FormVox
  */
 class MSFormsImportService {
+	/** Reasons listed one by one; the rest is counted. */
+	private const MAX_REASONS = 20;
+
 	public function __construct(
 		private FormRepository $formRepository,
 		private ResponsePersistenceService $responsePersistence,
 		private MicrosoftFormsApiClient $apiClient,
 		private ISecureRandom $secureRandom,
 		private LoggerInterface $logger,
+		private AnswerValidator $answers,
+		private IL10N $l,
 	) {
 	}
 
@@ -222,7 +229,8 @@ class MSFormsImportService {
 				// Prepend as first page
 				array_unshift($formPages, [
 					'id' => 'p' . $this->secureRandom->generate(8, ISecureRandom::CHAR_ALPHANUMERIC),
-					'title' => 'Introduction',
+					// TRANSLATORS: Title of the first page that the Microsoft Forms import creates
+					'title' => $this->l->t('Introduction'),
 					'questions' => $sortedIntroIds,
 				]);
 			}
@@ -250,7 +258,8 @@ class MSFormsImportService {
 
 		// Create the FormVox form
 		$createResult = $this->formRepository->create(
-			$msForm['title'] ?? 'Imported Form',
+			// TRANSLATORS: Default title of a form imported from Microsoft Forms without a title
+			$msForm['title'] ?? $this->l->t('Imported form'),
 			$path,
 			null // No template
 		);
@@ -293,22 +302,26 @@ class MSFormsImportService {
 
 		// Import responses if requested
 		$responsesImported = 0;
+		$responsesSkipped = 0;
 		if ($includeResponses) {
 			try {
 				$msResponses = $this->apiClient->getResponses($accessToken, $msFormId);
-				$responsesImported = $this->importResponses($fileId, $msResponses, $questionIdMap);
+				[$responsesImported, $responsesSkipped, $reasons] = $this->importResponses($fileId, $msResponses, $questionIdMap, $formData);
+				$warnings = array_merge($warnings, $reasons);
 			} catch (\Exception $e) {
 				$this->logger->warning('Failed to import responses', ['exception' => $e]);
-				$warnings[] = 'Could not import responses: ' . $e->getMessage();
+				// TRANSLATORS: Warning after a Microsoft Forms import when its responses could not be fetched
+				$warnings[] = $this->l->t('The responses could not be imported; the form itself was.');
 			}
 		}
 
 		return [
 			'fileId' => $fileId,
-			'title' => $msForm['title'] ?? 'Imported Form',
+			'title' => $msForm['title'] ?? $this->l->t('Imported form'),
 			'questionsImported' => $totalQuestionCount,
 			'pagesImported' => $hasPages ? count($formPages) : 0,
 			'responsesImported' => $responsesImported,
+			'responsesSkipped' => $responsesSkipped,
 			'warnings' => $warnings,
 		];
 	}
@@ -331,7 +344,8 @@ class MSFormsImportService {
 		$question = [
 			'id' => $this->generateQuestionId(),
 			'type' => 'matrix',
-			'question' => $header['title'] ?? 'Matrix Question',
+			// TRANSLATORS: Default text of a grid question imported without a text
+			'question' => $header['title'] ?? $this->l->t('Matrix question'),
 			'description' => $header['subtitle'] ?? '',
 			'required' => $header['isRequired'] ?? false,
 			'order' => $header['order'] ?? 0,
@@ -348,12 +362,14 @@ class MSFormsImportService {
 		// Columns are not available via the MS Forms API
 		// We'll create placeholder columns that the user can edit
 		$question['columns'] = [
-			['id' => 'c1', 'label' => 'Option 1', 'value' => '1'],
-			['id' => 'c2', 'label' => 'Option 2', 'value' => '2'],
-			['id' => 'c3', 'label' => 'Option 3', 'value' => '3'],
+			// TRANSLATORS: Default label of an answer column; %d is its number, for example 1
+			['id' => 'c1', 'label' => $this->l->t('Option %d', [1]), 'value' => '1'],
+			['id' => 'c2', 'label' => $this->l->t('Option %d', [2]), 'value' => '2'],
+			['id' => 'c3', 'label' => $this->l->t('Option %d', [3]), 'value' => '3'],
 		];
 
-		$warnings[] = "Question '{$question['question']}': Matrix/Likert columns could not be imported from MS Forms API. Please edit the column options manually.";
+		// TRANSLATORS: Import warning; %s is the question text; Likert is a kind of rating scale
+		$warnings[] = $this->l->t("Question '%s': Matrix/Likert columns could not be imported from the Microsoft Forms API. Please edit the column options manually.", [$question['question']]);
 
 		return [
 			'question' => $question,
@@ -460,15 +476,18 @@ class MSFormsImportService {
 					];
 				}
 
-				$warnings[] = "Question '{$question['question']}': Ranking converted to matrix (ranking functionality lost)";
+				// TRANSLATORS: Import warning; %s is the question text; a matrix is a grid question
+				$warnings[] = $this->l->t("Question '%s': Ranking converted to matrix (ranking functionality lost)", [$question['question']]);
 				break;
 
 			case 'Question.Net Promoter Score':
 				$question['type'] = 'scale';
 				$question['scaleMin'] = 0;
 				$question['scaleMax'] = 10;
-				$question['scaleMinLabel'] = $msQuestion['lowLabel'] ?? 'Not at all likely';
-				$question['scaleMaxLabel'] = $msQuestion['highLabel'] ?? 'Extremely likely';
+				// TRANSLATORS: Label at the low end of an imported 0 to 10 recommendation scale
+				$question['scaleMinLabel'] = $msQuestion['lowLabel'] ?? $this->l->t('Not at all likely');
+				// TRANSLATORS: Label at the high end of an imported 0 to 10 recommendation scale
+				$question['scaleMaxLabel'] = $msQuestion['highLabel'] ?? $this->l->t('Extremely likely');
 				break;
 
 			case 'Question.File':
@@ -477,13 +496,15 @@ class MSFormsImportService {
 				if (isset($msQuestion['maxFileSize'])) {
 					$question['maxFileSize'] = $msQuestion['maxFileSize'];
 				}
-				$warnings[] = "Question '{$question['question']}': File upload question imported, but uploaded files cannot be migrated";
+				// TRANSLATORS: Import warning; %s is the question text
+				$warnings[] = $this->l->t("Question '%s': File upload question imported, but uploaded files cannot be migrated", [$question['question']]);
 				break;
 
 			default:
 				// Unknown type, default to text
 				$question['type'] = 'text';
-				$warnings[] = "Question '{$question['question']}': Unknown type '$msType' converted to text";
+				// TRANSLATORS: Import warning; %1$s is the question text, %2$s a technical question type from Microsoft Forms
+				$warnings[] = $this->l->t("Question '%1\$s': Unknown type '%2\$s' converted to text", [$question['question'], $msType]);
 				break;
 		}
 
@@ -836,8 +857,20 @@ class MSFormsImportService {
 	/**
 	 * Import responses from MS Forms
 	 */
-	private function importResponses(int $fileId, array $msResponses, array $questionIdMap): int {
+	/**
+	 * Every response passes the same checks as one submitted through the form; one that does not is
+	 * left out, with the reason for whoever imports.
+	 *
+	 * @return array{int, int, list<string>} imported, skipped, why
+	 */
+	private function importResponses(int $fileId, array $msResponses, array $questionIdMap, array $form): array {
 		$count = 0;
+		$skipped = 0;
+		$reasons = [];
+		$full = null;
+		// Files stay in Microsoft (the import already says so), so their answers are not checked or kept.
+		$form['questions'] = array_values(array_filter($form['questions'] ?? [], fn ($q) => ($q['type'] ?? '') !== 'file'));
+		$types = array_column($form['questions'], 'type', 'id');
 
 		foreach ($msResponses as $msResponse) {
 			// Map answers to FormVox question IDs
@@ -852,10 +885,8 @@ class MSFormsImportService {
 			$response = [
 				'id' => $this->generateResponseId(),
 				'submitted_at' => $msResponse['submitDate'] ?? date('c'),
-				'respondent' => [
-					'type' => 'anonymous',
-					'fingerprint' => 'ms-import:' . ($msResponse['id'] ?? $this->secureRandom->generate(16)),
-				],
+				// Nothing reads a fingerprint any more (#176), and an imported answer has no account to count.
+				'respondent' => ['type' => 'anonymous'],
 				'answers' => $answers,
 			];
 
@@ -868,10 +899,30 @@ class MSFormsImportService {
 				];
 			}
 
+			foreach ($answers as $questionId => $value) {
+				$answers[$questionId] = $this->toFormVoxAnswer($types[$questionId] ?? '', $value);
+			}
+
 			try {
-				$this->responsePersistence->appendResponse($fileId, $response);
+				$response['answers'] = $this->answers->validate($form, $answers);
+			} catch (InvalidAnswerException $e) {
+				$skipped++;
+				if (count($reasons) < self::MAX_REASONS) {
+					$reasons[] = $this->l->t('A response from %1$s was not imported: %2$s', [substr((string)($msResponse['submitDate'] ?? ''), 0, 10), $e->getMessage()]);
+				}
+				continue;
+			}
+
+			try {
+				$this->responsePersistence->appendImported($fileId, $response);
 				$count++;
 			} catch (\Exception $e) {
+				if ($e instanceof ClientErrorException && $e->getReason() === 'storage_full') {
+					// Every next one would be refused for the same reason: stop and say so.
+					// TRANSLATORS: Warning after a Microsoft Forms import when the storage ran full; %d is how many responses were left out
+					$full = $this->l->t('%d responses were not imported: there is not enough storage space', [count($msResponses) - $count - $skipped]);
+					break;
+				}
 				$this->logger->warning('Failed to import response', [
 					'responseId' => $msResponse['id'] ?? 'unknown',
 					'exception' => $e,
@@ -879,7 +930,33 @@ class MSFormsImportService {
 			}
 		}
 
-		return $count;
+		if ($skipped > count($reasons)) {
+			$reasons[] = $this->l->t('%d more responses were not imported for the same kind of reasons', [$skipped - count($reasons)]);
+		}
+		if ($full !== null) {
+			$reasons[] = $full;
+		}
+
+		return [$count, $skipped, $reasons];
+	}
+
+	/**
+	 * Microsoft sends some answers in another shape than the form stores them.
+	 */
+	private function toFormVoxAnswer(string $type, mixed $value): mixed {
+		if ($type === 'multiple' && is_string($value)) {
+			// A JSON list or a ';'-separated list of the chosen options.
+			$decoded = json_decode($value, true);
+			return is_array($decoded) ? array_values($decoded) : array_values(array_filter(array_map('trim', explode(';', $value)), fn ($v) => $v !== ''));
+		}
+		if ($type === 'date' && is_string($value) && preg_match('#^(\d{1,2})/(\d{1,2})/(\d{4})$#', $value, $m)) {
+			// Microsoft's US-style month/day/year.
+			return sprintf('%04d-%02d-%02d', (int)$m[3], (int)$m[1], (int)$m[2]);
+		}
+		if ($type === 'date' && is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}T/', $value)) {
+			return substr($value, 0, 10);
+		}
+		return $value;
 	}
 
 	/**

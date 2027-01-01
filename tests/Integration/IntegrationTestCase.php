@@ -4,10 +4,22 @@ declare(strict_types=1);
 
 namespace OCA\FormVox\Tests\Integration;
 
+use OC\AppFramework\DependencyInjection\DIContainer;
+use OCA\FormVox\AppInfo\Application;
+use OCA\FormVox\BackgroundJob\SideEffectsJob;
 use OCA\FormVox\Service\FormFactory;
+use OCA\FormVox\Service\OwnWrites;
+use OCA\FormVox\Versions\IFormVersionCleaner;
+use OCP\App\IAppManager;
+use OCP\BackgroundJob\IJobList;
+use OCP\Files\Config\IMountProviderCollection;
+use OCP\Files\Config\IUserMountCache;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
+use OCP\Http\Client\IClient;
+use OCP\Http\Client\IClientService;
+use OCP\Http\Client\IResponse;
 use OCP\IDBConnection;
 use OCP\IUser;
 use OCP\IUserManager;
@@ -34,6 +46,19 @@ abstract class IntegrationTestCase extends TestCase {
 	protected IUser $owner;
 	protected IRootFolder $rootFolder;
 	protected Folder $userFolder;
+
+	public static function setUpBeforeClass(): void {
+		parent::setUpBeforeClass();
+		// Core's TestCase resets the mount providers after each class (server#66502), which drops the team folders'.
+		if (Server::get(IAppManager::class)->isEnabledForAnyone('groupfolders') && class_exists(\OCA\GroupFolders\Mount\MountProvider::class)) {
+			Server::get(IMountProviderCollection::class)->registerProvider(Server::get(\OCA\GroupFolders\Mount\MountProvider::class));
+		}
+		// Core empties oc_storages after each class but keeps the numbers it knew; files would be stored under gone ones.
+		\OC\Files\Cache\Storage::getGlobalCache()->clearCache();
+		$setup = Server::get(\OC\Files\SetupManager::class);
+		$setup->tearDown();
+		$setup->setupRoot();
+	}
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -87,6 +112,8 @@ abstract class IntegrationTestCase extends TestCase {
 	 */
 	protected function loginAs(string $uid, ?IUser $user = null): void {
 		$user ??= $this->ensureUser($uid);
+		// A new request knows no mounts yet: one moved or gone in an earlier step is looked up again.
+		Server::get(IUserMountCache::class)->clear();
 		$this->loginAsUser($uid);                       // \Test\TestCase helper
 		Server::get(IUserSession::class)->setUser($user); // the FormVox-specific step
 	}
@@ -117,8 +144,8 @@ abstract class IntegrationTestCase extends TestCase {
 
 		$name = $factory->sanitizeFilename($title) . '.fvform';
 		$name = $factory->getUniqueFilename($folder, $name);
-		$file = $folder->newFile($name);
-		$file->putContent(json_encode($form, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+		// As FormVox writes it; otherwise FormIntake takes it in as a new form from outside, without its responses.
+		$file = Server::get(OwnWrites::class)->during(fn () => $folder->newFile($name, json_encode($form, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)));
 
 		// Ensure the file is present in oc_filecache before any public lookup:
 		// getFileByIdPublic() queries filecache/storages directly (it has no
@@ -174,6 +201,50 @@ abstract class IntegrationTestCase extends TestCase {
 				. 'resolution logic is covered by the FormFileLocatorTest unit test.'
 			);
 		}
+	}
+
+	/**
+	 * \Test\TestCase::tearDownAfterClass() calls \OC_Hook::clear(), which also
+	 * disconnects Nextcloud's view→node bridge for every test class that runs
+	 * after the first — so a copy no longer dispatches NodeCopiedEvent. In
+	 * production the bridge is always connected; reconnect it if it is gone.
+	 */
+	protected function reconnectNodeEvents(): void {
+		$hooks = \OC_Hook::getHooks();
+		if (empty($hooks['OC_Filesystem']['post_copy'])) {
+			Server::get(\OC\Files\Node\HookConnector::class)->viewToNode();
+		}
+	}
+
+	/**
+	 * Run the form's job with a receiver that keeps what it is sent. The job is built in a container of its own, so the
+	 * webhooks it sends go to this receiver and nothing else in the suite is touched.
+	 *
+	 * @return list<array{body: string, headers: array<string, string>}>
+	 */
+	protected function runJobWithReceiver(int $fileId): array {
+		$received = [];
+		$client = $this->createMock(IClient::class);
+		$client->method('post')->willReturnCallback(function (string $url, array $options) use (&$received) {
+			$received[] = ['body' => $options['body'], 'headers' => $options['headers']];
+			return $this->createMock(IResponse::class);
+		});
+		$clients = $this->createMock(IClientService::class);
+		$clients->method('newClient')->willReturn($client);
+		$own = \OC::$server->getRegisteredAppContainer(Application::APP_ID);
+		try {
+			$container = new DIContainer(Application::APP_ID);
+			$container->registerService(IClientService::class, fn () => $clients);
+			// What the app registers through its registration context: Nextcloud 32 gives a new container none of it.
+			$container->registerService(IFormVersionCleaner::class, fn () => $own->get(IFormVersionCleaner::class));
+			/** @var SideEffectsJob $job */
+			$job = $container->get(SideEffectsJob::class);
+			$job->setArgument(['fileId' => $fileId]);
+			$job->start(Server::get(IJobList::class));
+		} finally {
+			\OC::$server->registerAppContainer(Application::APP_ID, $own);
+		}
+		return $received;
 	}
 
 	/** Read a form file's decoded content straight from storage (bypasses cache). */

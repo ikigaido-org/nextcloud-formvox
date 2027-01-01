@@ -3,8 +3,8 @@
     <template v-if="editMode">
       <div v-if="block.settings.imageUrl" class="image-preview">
         <img :src="block.settings.imageUrl" :alt="block.settings.alt || ''" />
-        <NcButton type="error" @click="removeImage">
-          {{ t('Remove') }}
+        <NcButton variant="error" @click="removeImage">
+          {{ t('formvox', 'Remove') }}
         </NcButton>
       </div>
       <div v-else class="image-upload">
@@ -16,7 +16,8 @@
           @change="onFileSelect"
         >
         <NcButton @click="$refs.fileInput.click()">
-          {{ t('Upload image') }}
+          <!-- TRANSLATORS: Verb: button -->
+          {{ t('formvox', 'Upload image') }}
         </NcButton>
       </div>
     </template>
